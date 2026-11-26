@@ -1,0 +1,23 @@
+{
+  "bjhTtv": true,
+  "bjhAiTts": true,
+  "bjhAigc": false,
+  "bjhAutoGoods": false,
+  "saveDraftOnly": false,
+  "accounts": {
+    "baijiahao": {
+      "cookie": "百家号 Cookie（F12 Network 复制完整 Cookie 头）"
+    },
+    "toutiao": {
+      "cookie": "头条号 Cookie"
+    },
+    "xhs": {
+      "cookie": "小红书 Cookie",
+      "images": []
+    },
+    "wechat": {
+      "cookie": "公众号 Cookie",
+      "token": "公众号后台 URL 中 token= 的值"
+    }
+  }
+}

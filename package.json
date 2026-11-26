@@ -1,0 +1,67 @@
+{
+  "name": "pure-upload-studio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "纯上传台 —— 本地优先的多平台作品发布工作台（学习研究用途）",
+  "main": "app-main.cjs",
+  "author": "iYJG",
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "electron .",
+    "server": "node ui-server.cjs",
+    "once": "node cli.js once",
+    "watch": "node cli.js watch",
+    "verify": "node cli.js verify",
+    "test": "node tests/test-detect.cjs && node tests/test-qrlogin.cjs && node tests/test-mock.cjs && node tests/test-platforms-mock.cjs",
+    "dist": "electron-builder --win --x64"
+  },
+  "build": {
+    "appId": "com.local.pureuploadstudio",
+    "productName": "纯上传台",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "app-main.cjs",
+      "ui-server.cjs",
+      "upload.js",
+      "upload-cli.js",
+      "cli.js",
+      "lib/**/*",
+      "platforms/**/*",
+      "ui/**/*",
+      "examples/示例作品.md",
+      "package.json",
+      "!node_modules/electron/**"
+    ],
+    "extraMetadata": {
+      "main": "app-main.cjs"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ],
+      "signAndEditExecutable": false,
+      "verifyUpdateCodeSignature": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "纯上传台",
+      "deleteAppDataOnUninstall": false
+    }
+  },
+  "devDependencies": {
+    "electron": "^28.3.3",
+    "electron-builder": "^24.13.3"
+  },
+  "dependencies": {
+    "playwright-core": "^1.60.0"
+  }
+}
