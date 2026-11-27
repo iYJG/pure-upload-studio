@@ -24,16 +24,29 @@
 
 ## 快速开始
 
-### 方式 A：直接运行源码（Node.js）
+### 前置要求（两种方式都需要）
 
-要求 Node.js 18+。
+- **Node.js 18+**（[下载](https://nodejs.org/)）
+- **Chrome 或 Edge 浏览器**——扫码登录靠它打开各平台页面，不装无法登录
+- 当前扫码的浏览器路径只适配 **Windows 默认安装位置**；macOS/Linux 需在 `lib/qrlogin.cjs` 的 `CHROME_CANDIDATES` 里加上本机浏览器路径
+
+### 方式 A：浏览器模式（最简单）
+
+```bash
+npm install
+npm run server
+```
+
+浏览器打开 `http://127.0.0.1:18770/`。进入「设置」扫码登录，回到「发布工作台」添加作品并发布。
+
+### 方式 A2：桌面窗口模式
 
 ```bash
 npm install
 npm start
 ```
 
-浏览器打开 `http://127.0.0.1:18770/`。进入「设置」扫码登录，回到「发布工作台」添加作品并发布。
+直接打开 Electron 独立窗口（内部服务端口 18772，无需手动开浏览器）。
 
 ### 方式 B：构建桌面应用
 
@@ -46,8 +59,9 @@ npm run dist
 
 ```text
 Windows: %APPDATA%\pure-upload-studio\data\
-macOS:   ~/Library/Application Support/pure-upload-studio/data/
 ```
+
+> 注意：构建桌面应用需要在 Windows 上执行（`electron-builder` 打的是 NSIS 安装包）。`npm install` 会下载 Electron 等依赖，约数百 MB，需联网首次安装。
 
 ## 作品里怎么标注平台
 
