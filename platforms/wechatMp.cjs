@@ -723,6 +723,7 @@ const WECHAT_PUBLISH_ERR = {
   45028: '当天群发次数已用完（45028）',
   48001: '该账号无此接口权限（48001），个人主体/未认证账号已被回收发布 API 权限',
   200013: '操作过于频繁（200013），请稍后再试',
+  200003: '登录会话已失效（200003 invalid session），请到「设置」重新扫码登录公众号并更新 token',
   53503: '草稿未通过发布检查（53503），请检查正文/封面',
   53504: '需到公众平台官网使用草稿（53504）',
   53505: '需在后台手动保存成功后再发表（53505）',
@@ -1296,7 +1297,7 @@ function buildStickerCropList(fileId) {
   });
 }
 
-async function saveDraft(token, state, fingerprint, fields, options = {}) {
+async function saveDraft(token, state, fingerprint, fields, options = {}, retried = false) {
   const { mode = 'update', appmsgid = '', forPublish = false } = options;
   const sub = mode === 'create' ? 'create' : 'update';
   const { body, boundary } = buildMultipart(fields);
@@ -1325,13 +1326,35 @@ async function saveDraft(token, state, fingerprint, fields, options = {}) {
       cookies: state.value,
     };
   }
+  const ret = result?.base_resp?.ret ?? result?.ret;
+  const errMsg = result?.base_resp?.err_msg || result?.msg || '';
   console.log('[wechatMp] saveDraft failed:', JSON.stringify(result || r.text || '').slice(0, 500));
   console.log(
-    `[wechatMp] saveDraft failed context: token=${token} cookiesLen=${String(state.value).length}`,
+    `[wechatMp] saveDraft failed context: token=${token} cookiesLen=${String(state.value).length} retried=${retried}`,
   );
+  // 对齐 uploadImageToCdn：invalid session / 200003 属于会话过期，刷新 token+cookie 后重试一次
+  const isSessionError = ret === 200003 || /invalid session/i.test(String(errMsg));
+  if (isSessionError && !retried) {
+    try {
+      const auth = await refreshAuth(token, state.value);
+      if (auth.token) token = auth.token;
+      if (auth.cookies) state.value = auth.cookies;
+      await state.req(
+        `${BASE_URL}/cgi-bin/appmsg?t=media/appmsg_edit_v2&action=edit&isNew=1&type=77&createType=0&token=${token}&lang=zh_CN`,
+        { token },
+      );
+      console.log(`[wechatMp] saveDraft 会话刷新后重试：token=${token}`);
+      return await saveDraft(token, state, fingerprint, fields, options, true);
+    } catch (e) {
+      console.warn(`[wechatMp] saveDraft 会话刷新失败：${e.message}`);
+    }
+  }
   return {
     success: false,
-    error: result?.base_resp?.err_msg || result?.msg || '保存草稿失败',
+    error: readablePublishError(ret, errMsg),
+    rawError: errMsg,
+    errorCode: ret,
+    cookies: state.value,
   };
 }
 

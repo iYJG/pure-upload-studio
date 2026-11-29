@@ -90,12 +90,37 @@ async function publish(platform, work, account, onLog = () => {}) {
           images: work.options.images || [],
           digest: work.options.digest || '',
         });
-        log(`草稿创建: appmsgid=${draft.appmsgid}`);
-        if (work.options.saveDraftOnly) return { ok: true, articleId: draft.appmsgid, method: 'draft' };
+        // 关键修复：草稿创建失败时，createDraft 返回 {success:false, error}，没有 appmsgid。
+        // 旧代码不检查 success 就拿 undefined 去调用发布接口，最终报出误导性的
+        // "invalid session 200003"，掩盖了草稿失败的真正原因。必须先判断 success。
+        if (!draft || draft.success === false) {
+          const reason = draft?.error || '草稿创建失败（未返回草稿 ID）';
+          log(`草稿创建失败：${reason}`);
+          return { ok: false, error: reason, method: 'draft' };
+        }
+        log(`草稿创建: appmsgid=${draft.appmsgid || '(空)'}`);
+        // 微信发布说明：多数公众号（尤其个人主体/未认证）没有群发/发布 API 权限，
+        // 直接发布会返回 720006/48001 等错误。默认策略为「存草稿即成功」，
+        // 草稿进箱后到公众号后台手动群发，避免把已成功存入的草稿误判为失败。
+        // 只有显式开启 wechatPublish 选项时才尝试直接发布。
+        const wantPublish = !!work.options.wechatPublish && !work.options.saveDraftOnly;
+        if (!wantPublish) {
+          return {
+            ok: true,
+            articleId: draft.appmsgid,
+            method: 'draft',
+            note: '已存入公众号草稿箱，请到公众号后台「草稿箱」手动发布',
+          };
+        }
         const pub = await wechat.publishWithFallback(token, cookie, draft.appmsgid, wechat.DEFAULT_FINGERPRINT);
         return pub.success
           ? { ok: true, articleId: draft.appmsgid, method: 'publish' }
-          : { ok: false, error: pub.error };
+          : {
+              ok: false,
+              error: `${pub.error}（草稿已存入草稿箱，可到公众号后台手动发布）`,
+              method: 'publish',
+              draftSaved: true,
+            };
       } catch (e) {
         return { ok: false, error: e.message };
       }

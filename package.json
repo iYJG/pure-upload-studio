@@ -12,7 +12,7 @@
     "once": "node cli.js once",
     "watch": "node cli.js watch",
     "verify": "node cli.js verify",
-    "test": "node tests/test-detect.cjs && node tests/test-qrlogin.cjs && node tests/test-mock.cjs && node tests/test-platforms-mock.cjs",
+    "test": "node tests/test-detect.cjs && node tests/test-qrlogin.cjs && node tests/test-mock.cjs && node tests/test-platforms-mock.cjs && node tests/test-wechat-draft.cjs",
     "dist": "electron-builder --win --x64"
   },
   "build": {

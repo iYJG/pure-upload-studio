@@ -285,6 +285,7 @@
               <label><input type="checkbox" id="optAigc" /> 百家号·AI 生成声明</label>
               <label><input type="checkbox" id="optGoods" /> 百家号·挂载商品</label>
               <label><input type="checkbox" id="optToutiaoWtt" /> 头条·同步发微头条<span class="od">勾选后一篇会多出一条微头条</span></label>
+              <label><input type="checkbox" id="optWechatPublish" /> 公众号·尝试直接发布<span class="od">默认关闭：只存草稿，到后台手动群发。认证服务号可开启</span></label>
             </div>
             <div class="savebar">
               <button class="primary" onclick="saveConfig()">保存配置</button>
@@ -496,6 +497,7 @@ function renderAccounts(){
 function renderOptions(){
   if(!STATUS)return; const o=STATUS.options;
   $('#optDraft').checked=!!o.saveDraftOnly;$('#optTtv').checked=!!o.bjhTtv;$('#optTts').checked=!!o.bjhAiTts;
+  if($('#optWechatPublish'))$('#optWechatPublish').checked=!!o.wechatPublish;
   $('#optAigc').checked=!!o.bjhAigc;$('#optGoods').checked=!!o.bjhAutoGoods;$('#optToutiaoWtt').checked=!!o.toutiaoWtt;
 }
 async function saveConfig(){
@@ -506,7 +508,8 @@ async function saveConfig(){
     if(p.tokenNeeded){const t=($('#ck-token-'+p.id).value||'').trim();accounts[p.id].token=t===''?null:t;}
   }
   const options={saveDraftOnly:$('#optDraft').checked,bjhTtv:$('#optTtv').checked,bjhAiTts:$('#optTts').checked,
-    bjhAigc:$('#optAigc').checked,bjhAutoGoods:$('#optGoods').checked,toutiaoWtt:$('#optToutiaoWtt').checked};
+    bjhAigc:$('#optAigc').checked,bjhAutoGoods:$('#optGoods').checked,toutiaoWtt:$('#optToutiaoWtt').checked,
+    wechatPublish:$('#optWechatPublish')?$('#optWechatPublish').checked:false};
   try{await post('/api/config',{accounts,options});$('#saveNote').textContent='✓ 已保存';toast('配置已保存到本机');loadStatus();}
   catch(e){toast('保存失败：'+e.message);}
 }

@@ -62,6 +62,7 @@ function ensureDirs() {
 function defaultCfg() {
   return {
     bjhTtv: true, bjhAiTts: true, bjhAigc: false, bjhAutoGoods: false, saveDraftOnly: false, toutiaoWtt: false,
+    wechatPublish: false,
     accounts: {
       baijiahao: { cookie: '' },
       toutiao: { cookie: '' },
@@ -83,6 +84,7 @@ function pickOptions(cfg) {
     bjhAutoGoods: cfg.bjhAutoGoods ?? false,
     saveDraftOnly: cfg.saveDraftOnly ?? false,
     toutiaoWtt: cfg.toutiaoWtt ?? false,
+    wechatPublish: cfg.wechatPublish ?? false,
   };
 }
 function safeFileName(name) {
@@ -166,6 +168,7 @@ async function handleConfig(req, res) {
     bjhAutoGoods: o.bjhAutoGoods ?? cur.bjhAutoGoods ?? false,
     saveDraftOnly: o.saveDraftOnly ?? cur.saveDraftOnly ?? false,
     toutiaoWtt: o.toutiaoWtt ?? cur.toutiaoWtt ?? false,
+    wechatPublish: o.wechatPublish ?? cur.wechatPublish ?? false,
     accounts: nextAcc,
   };
   saveRawConfig(out);
@@ -300,8 +303,10 @@ async function runTask(task, plan, cfg, moveAfter) {
       try { r = await publish(p, work, acc, (m) => push(`  ${m}`)); }
       catch (e) { r = { ok: false, error: e.message }; }
       const ok = !!r.ok;
-      push(`${ok ? '✅' : '❌'} ${LABELS[p]} ${ok ? ('成功' + (r.articleId ? ' id=' + r.articleId : '')) : ('失败：' + (r.error || ''))}`);
-      task.results.push({ file: fileName, platform: p, ok, error: r.error || '', articleId: r.articleId || '' });
+      const methodTag = r.method === 'draft' ? '存草稿' : '';
+      push(`${ok ? '✅' : '❌'} ${LABELS[p]} ${ok ? ('成功' + (methodTag ? '（' + methodTag + '）' : '') + (r.articleId ? ' id=' + r.articleId : '')) : ('失败：' + (r.error || ''))}`);
+      if (ok && r.note) push(`  ℹ️ ${r.note}`);
+      task.results.push({ file: fileName, platform: p, ok, error: r.error || '', articleId: r.articleId || '', method: r.method || '' });
     }
     if (moveAfter && fs.existsSync(file)) {
       // 只有"该作品本次所有目标平台都成功"才移入已发布；跳过的不算失败
