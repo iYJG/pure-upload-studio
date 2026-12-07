@@ -601,11 +601,11 @@ async function loadVideoFiles(){
       const ps=dtc.platforms||[];
       const mine=ps.includes(plat);
       const cls=mine?'ok':(ps.length?'amb':'none');
-      const txt=mine?('识别：'+platName):(ps.length?('其他平台：'+(dtc.names||[]).join('、')):'未标注 · 点此编辑自动归入本平台');
-      const dis=mine?'':'disabled';
+      // 已从平台入口进入，平台已明确：任何视频都可直接勾选，未标注的发布时自动归入当前平台
+      const txt=mine?('识别：'+platName):(ps.length?('标注为其他平台，将发到：'+platName):'未标注 · 将发到：'+platName);
       return `<div class="item ${videoSelected.has(f.name)?'checked':''}" onclick="selectVideo('${esc(f.name)}')">
         <div class="top">
-          <input type="checkbox" ${videoSelected.has(f.name)?'checked':''} ${dis} onclick="event.stopPropagation();toggleVideoSel('${esc(f.name)}',this.checked)" />
+          <input type="checkbox" ${videoSelected.has(f.name)?'checked':''} onclick="event.stopPropagation();toggleVideoSel('${esc(f.name)}',this.checked)" />
           <span class="name" title="${esc(f.name)}">${esc(f.name)}</span>
           <span class="size">${(f.size/1024/1024).toFixed(1)} MB</span>
           <button class="tiny danger" onclick="event.stopPropagation();videoFileAction('delete','${esc(f.name)}')">删除</button>
@@ -677,8 +677,7 @@ async function videoProbe(){
 async function startVideoUpload(){
   const files=VIDEO_FILES.filter(f=>videoSelected.has(f.name));
   if(!files.length){toast('请先勾选视频');return;}
-  const noPlatform=files.filter(f=>!((f.detection&&f.detection.platforms)||[]).length);
-  if(noPlatform.length){toast('有 '+noPlatform.length+' 个视频未标注平台（写同名 .json 的 platforms 字段）');return;}
+  // 平台已由入口页选定，未标注平台的视频直接发到当前平台，不再拦截
   try{
     const r=await post('/api/video/upload-task',{
       plan:files.map(f=>({file:f.name,platform:currentVideoPlatform})),

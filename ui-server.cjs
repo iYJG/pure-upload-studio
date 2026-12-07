@@ -308,6 +308,11 @@ async function runVideoTask(task, plan, cfg, moveAfter) {
     let w;
     try { w = parseVideoWork(videoPath); }
     catch (e) { push(`解析失败 ${item.file}：${e.message}`); task.results.push({ file: item.file, platform, ok: false, error: e.message }); continue; }
+    // 没有同名元数据时，用「去扩展名的文件名」兜底当标题，避免空标题导致发布失败
+    if (!w.title) {
+      w.title = path.basename(videoPath, path.extname(videoPath));
+      push(`  ℹ️ 未写元数据，标题暂用文件名：${w.title}`);
+    }
     const acc = (cfg.accounts || {}).toutiao || {};
     if (!String(acc.cookie || '').trim()) {
       push('⚠️ 头条未配置登录（Cookie 为空），跳过');
