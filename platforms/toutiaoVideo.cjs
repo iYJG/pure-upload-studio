@@ -221,13 +221,28 @@ async function publishVideo(opts = {}) {
   log('启动浏览器（复用头条登录 profile）…');
   let context;
   try {
-    context = await cr.launchPersistentContext(profileDir, {
+    // 默认启用 Chromium 沙箱，避免 Chrome 顶部「--no-sandbox 不受支持」警告条。
+    // 注意：Playwright 1.60 在 chromiumSandbox !== true 时会自动注入 --no-sandbox，
+    // 因此必须显式设为 true。
+    const launchOpts = {
       headless: !!o.headless,
       executablePath: exe,
       env: childEnv(),
       viewport: { width: 1280, height: 900 },
-      args: ['--no-sandbox', '--disable-blink-features=AutomationControlled', '--disable-dev-shm-usage'],
-    });
+      args: ['--disable-blink-features=AutomationControlled', '--disable-dev-shm-usage'],
+      chromiumSandbox: true,
+    };
+    try {
+      context = await cr.launchPersistentContext(profileDir, launchOpts);
+    } catch (e) {
+      // 降级：极少数受限环境（无桌面权限 / 容器）无法启用沙箱，退回无沙箱保证可用
+      log('沙箱模式启动失败，降级为无沙箱：' + e.message);
+      context = await cr.launchPersistentContext(profileDir, {
+        ...launchOpts,
+        chromiumSandbox: false,
+        args: [...launchOpts.args, '--no-sandbox'],
+      });
+    }
   } catch (e) {
     return { success: false, error: '浏览器启动失败：' + e.message };
   }
@@ -322,11 +337,22 @@ async function probeVideoPage(opts = {}) {
   fs.mkdirSync(profileDir, { recursive: true });
   const exe = findBrowser();
   if (!exe) return { ok: false, error: '未找到 Chrome / Edge' };
-  const context = await loadChromium().launchPersistentContext(profileDir, {
-    headless: false, executablePath: exe, env: childEnv(),
-    viewport: { width: 1280, height: 900 },
-    args: ['--no-sandbox', '--disable-blink-features=AutomationControlled'],
-  });
+  // 沙箱默认开启，消除 Chrome 顶部 --no-sandbox 警告；失败则降级
+  let context;
+  try {
+    context = await loadChromium().launchPersistentContext(profileDir, {
+      headless: false, executablePath: exe, env: childEnv(),
+      viewport: { width: 1280, height: 900 },
+      args: ['--disable-blink-features=AutomationControlled'],
+      chromiumSandbox: true,
+    });
+  } catch (e) {
+    context = await loadChromium().launchPersistentContext(profileDir, {
+      headless: false, executablePath: exe, env: childEnv(),
+      viewport: { width: 1280, height: 900 },
+      args: ['--no-sandbox', '--disable-blink-features=AutomationControlled'],
+    });
+  }
   const page = context.pages()[0] || await context.newPage();
   try {
     await page.goto(VIDEO_PUBLISH_URL, { waitUntil: 'domcontentloaded', timeout: 60000 });

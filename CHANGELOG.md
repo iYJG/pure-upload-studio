@@ -2,6 +2,12 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.1.2] - 2026-12-07
+
+### 修复
+
+- **Chrome 顶部「--no-sandbox 不受支持」警告条**：扫码登录和头条视频发布启动浏览器时，显式传了 `--no-sandbox`，且 Playwright 1.60 在 `chromiumSandbox !== true` 时会自动注入该参数，导致 Chrome 显示黄色安全警告。现在改为显式 `chromiumSandbox: true` 并移除显式参数；极少数无法启用沙箱的环境自动降级为无沙箱，保证功能不受影响。新增 `tests/test-browser-sandbox.cjs` 通过 CDP 读取真实浏览器命令行验证。
+
 ## [1.1.1] - 2026-12-07
 
 ### 变更
