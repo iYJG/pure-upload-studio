@@ -110,6 +110,25 @@
   .assign button.on{background:var(--primary);border-color:var(--primary);color:#fff}
   .empty{color:var(--sub);font-size:13px;padding:30px 16px;text-align:center;border:1px dashed var(--line-strong);border-radius:12px;background:rgba(255,255,255,.4)}
 
+  /* 视频平台入口 */
+  .plat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(208px,1fr));gap:14px}
+  .plat-card{display:block;width:100%;text-align:left;padding:20px 18px;border:1px solid var(--line);border-radius:16px;
+    background:rgba(255,255,255,.62);cursor:pointer;transition:all .25s var(--ease);font-family:inherit}
+  .plat-card:hover{transform:translateY(-3px);box-shadow:var(--shadow-lg);background:#fff;border-color:rgba(0,113,227,.3)}
+  .plat-card .pico{width:42px;height:42px;border-radius:12px;display:flex;align-items:center;justify-content:center;
+    color:#fff;font-size:19px;font-weight:600;margin-bottom:13px}
+  .plat-card .pnm{font-size:15px;font-weight:600;letter-spacing:-.01em;margin-bottom:5px}
+  .plat-card .pds{font-size:12px;color:var(--sub);line-height:1.55;min-height:38px}
+  .plat-card .pst{display:inline-block;margin-top:13px;font-size:11px;font-weight:500;padding:4px 10px;border-radius:980px}
+  .plat-card .pst.ready{background:rgba(52,199,89,.14);color:#248a3d}
+  .plat-card .pst.soon{background:rgba(0,0,0,.05);color:var(--sub)}
+  .plat-card.disabled{cursor:not-allowed;opacity:.68}
+  .plat-card.disabled:hover{transform:none;box-shadow:none;border-color:var(--line);background:rgba(255,255,255,.62)}
+  .backbar{display:flex;align-items:center;gap:10px;margin-bottom:16px}
+  .backbar button{padding:6px 12px;font-size:12px;border-radius:9px}
+  .backbar .cur{font-size:13px;font-weight:600;color:var(--primary)}
+  .backbar .tip{font-size:11px;color:var(--sub);margin-left:auto}
+
   /* 发布计划 */
   .plan{display:flex;flex-direction:column;gap:8px}
   .plan-row{display:flex;align-items:center;gap:10px;padding:10px 13px;border:1px solid var(--line);border-radius:11px;background:rgba(255,255,255,.55);font-size:13px}
@@ -246,11 +265,29 @@
       </div>
     </section>
 
-    <!-- ============ 视图 2：视频发布 ============ -->
+    <!-- ============ 视图 2：视频发布（平台入口） ============ -->
     <section class="view" id="view-video">
       <div class="card">
-        <h2><span class="step">1</span>添加视频与元数据</h2>
-        <p class="hint">视频文件（mp4/mov/webm/mkv/avi/flv/m4v）可直接拖入；标题/简介/平台写在<b>同名</b>元数据文件里（如 <code>视频.mp4</code> 配 <code>视频.json</code> 或 <code>视频.md</code>），也可以上传后在列表里直接编辑。</p>
+        <h2>第一步 · 选择发布平台</h2>
+        <p class="hint">先点一个平台，进入该平台的独立发布页，再挑选要发的视频。视频的目标平台取自<b>同名元数据</b>（如 <code>视频.json</code> 里的 <code>platforms</code> 字段），没有标注的也可以在发布页里现场补。</p>
+        <div class="plat-grid" id="platGrid"></div>
+      </div>
+      <div class="card">
+        <h2>说明</h2>
+        <p class="hint" style="margin:0">各平台的视频上传接口互不通用，不能拿图文的通道直接发。当前已打通<b>今日头条</b>创作者后台的视频上传；其余平台后续接入，先把入口留在这里。</p>
+      </div>
+    </section>
+
+    <!-- ============ 视图 2b：平台独立视频发布页 ============ -->
+    <section class="view" id="view-video-publish">
+      <div class="backbar">
+        <button onclick="switchView('video')">← 返回平台选择</button>
+        <span class="cur" id="vpPlatformName">今日头条</span>
+        <span class="tip" id="vpPlatformTip"></span>
+      </div>
+      <div class="card">
+        <h2><span class="step">1</span>选择要发布的视频</h2>
+        <p class="hint" id="vpListHint">这里只列出识别为「今日头条」的视频；未标注平台的视频也会显示，点它编辑时会自动归入本平台。</p>
         <div class="row" style="margin-bottom:12px">
           <button onclick="document.getElementById('videoFileInput').click()">＋ 选择视频 / 元数据</button>
           <button class="tiny" onclick="loadVideoFiles()">刷新</button>
@@ -263,7 +300,7 @@
 
       <div class="card">
         <h2><span class="step">2</span>编辑标题 / 简介</h2>
-        <p class="hint">点上方视频条目即可载入。自动识别的平台取自同名元数据文件；未识别时会提示，可发布前手动补一个 <code>.json</code>。</p>
+        <p class="hint">点上方视频条目即可载入。未标注平台的视频，点「保存元数据」时会自动归入当前选择的平台。</p>
         <div id="videoEditor" style="display:none">
           <div style="font-size:12px;color:var(--sub);margin-bottom:10px" id="videoEditName"></div>
           <input type="text" id="veTitle" placeholder="视频标题" style="width:100%;margin-bottom:10px" />
@@ -279,7 +316,7 @@
 
       <div class="card">
         <h2><span class="step">3</span>执行视频发布</h2>
-        <p class="hint">当前支持<b>今日头条</b>。默认自动填标题/简介并点发布；如遇平台改版或验证拦截，会自动停在发布页供你手动完成（不会误报失败）。</p>
+        <p class="hint">默认自动填标题/简介并点发布；如遇平台改版或验证拦截，会自动停在发布页供你手动完成（不会误报失败）。</p>
         <div class="row" style="margin-bottom:12px">
           <button class="primary" id="btnVideoUpload" onclick="startVideoUpload()">开始发布</button>
           <label style="display:flex;align-items:center;gap:7px;font-size:12px;color:var(--sub)">
@@ -377,7 +414,13 @@ const PLAT_META = {
   baijiahao:{name:'百家号',color:'#e64545'}, toutiao:{name:'今日头条',color:'#f04142'},
   xhs:{name:'小红书',color:'#ff2442'}, wechat:{name:'微信公众号',color:'#07c160'},
 };
-const VIEW_TITLE = { work:['发布工作台','识别作品平台，一键发布'], video:['视频发布','上传视频，自动识别平台并发布'], library:['作品库','管理待发布、已发布与失败的作品'], settings:['设置','账号登录与发布选项'] };
+const VIDEO_PLATFORMS = {
+  toutiao:{ico:'头',desc:'创作者后台视频上传，已打通',ready:true},
+  baijiahao:{ico:'百',desc:'百家号视频，接口待接入',ready:false},
+  xhs:{ico:'红',desc:'小红书视频，接口待接入',ready:false},
+  wechat:{ico:'微',desc:'公众号视频，接口待接入',ready:false},
+};
+const VIEW_TITLE = { work:['发布工作台','识别作品平台，一键发布'], video:['视频发布','先选平台，再进入独立发布页'], 'video-publish':['视频发布','选择视频并发布'], library:['作品库','管理待发布、已发布与失败的作品'], settings:['设置','账号登录与发布选项'] };
 
 function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(t._t); t._t=setTimeout(()=>t.classList.remove('show'),2600); }
 async function api(url,opts){ const r=await fetch(url,opts); const j=await r.json(); if(!r.ok) throw new Error(j.error||('HTTP '+r.status)); return j; }
@@ -386,11 +429,12 @@ const get=(url)=>api(url);
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 
 function switchView(v){
-  document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.view===v));
+  document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.view===(v==='video-publish'?'video':v)));
   document.querySelectorAll('.view').forEach(s=>s.classList.toggle('active',s.id==='view-'+v));
   $('#pageTitle').textContent=VIEW_TITLE[v][0]; $('#pageSub').textContent=VIEW_TITLE[v][1];
+  if(v==='video') renderPlatCards();
+  if(v==='video-publish'){ applyVideoPlatformUI(); loadVideoFiles(); }
   if(v==='library') loadLibrary();
-  if(v==='video') loadVideoFiles();
   window.scrollTo({top:0,behavior:'smooth'});
 }
 document.querySelectorAll('.nav button').forEach(b=>b.onclick=()=>switchView(b.dataset.view));
@@ -507,22 +551,61 @@ async function pollTask(id){
 function appendLog(msg,cls){const l=$('#log');const d=document.createElement('div');if(cls)d.className=cls;d.textContent=msg;l.appendChild(d);l.scrollTop=l.scrollHeight;}
 
 /* ---------- 视频发布 ---------- */
-let VIDEO_FILES=[], videoSelected=new Set(), videoCurrent='', videoPoll=null;
+let VIDEO_FILES=[], videoSelected=new Set(), videoCurrent='', videoPoll=null, currentVideoPlatform='toutiao';
+
+function renderPlatCards(){
+  const box=$('#platGrid'); if(!box) return;
+  box.innerHTML=Object.entries(VIDEO_PLATFORMS).map(([id,p])=>{
+    const m=PLAT_META[id]||{name:id,color:'#888'};
+    return `<button class="plat-card ${p.ready?'':'disabled'}" onclick="openVideoPlatform('${id}')">
+      <div class="pico" style="background:${m.color}">${p.ico}</div>
+      <div class="pnm">${esc(m.name)}</div>
+      <div class="pds">${esc(p.desc)}</div>
+      <span class="pst ${p.ready?'ready':'soon'}">${p.ready?'可发布 · 点击进入':'即将支持'}</span>
+    </button>`;
+  }).join('');
+}
+function openVideoPlatform(id){
+  const p=VIDEO_PLATFORMS[id]; if(!p) return;
+  if(!p.ready){ toast((PLAT_META[id]?PLAT_META[id].name:id)+' 视频发布尚未接入，敬请期待'); return; }
+  currentVideoPlatform=id; videoSelected.clear(); videoCurrent='';
+  switchView('video-publish');
+}
+function applyVideoPlatformUI(){
+  const name=PLAT_META[currentVideoPlatform]?PLAT_META[currentVideoPlatform].name:currentVideoPlatform;
+  $('#vpPlatformName').textContent=name+' · 视频发布';
+  $('#pageTitle').textContent='视频发布 · '+name;
+  $('#vpPlatformTip').textContent='发布目标：'+name;
+  $('#vpListHint').textContent=`这里只列出识别为「${name}」的视频；未标注平台的视频也会显示，点它编辑时会自动归入本平台。`;
+}
 
 async function loadVideoFiles(){
   try{
     const d=await get('/api/video/library?dir=pending');
     VIDEO_FILES=d.files||[];
     $('#navVideo').textContent=VIDEO_FILES.length;
-    const box=$('#videoList');
-    if(!VIDEO_FILES.length){box.innerHTML='<div class="empty">还没有视频，点上方按钮添加</div>';$('#videoSelCount').textContent='';return;}
-    box.innerHTML=VIDEO_FILES.map(f=>{
+    const box=$('#videoList'); if(!box) return;
+    const plat=currentVideoPlatform;
+    const platName=PLAT_META[plat]?PLAT_META[plat].name:plat;
+    // 只显示本平台的视频；未标注的也显示，点它编辑保存时自动归入本平台
+    const shown=VIDEO_FILES.filter(f=>{
+      const ps=(f.detection&&f.detection.platforms)||[];
+      return !ps.length||ps.includes(plat);
+    });
+    if(!shown.length){
+      box.innerHTML=`<div class="empty">还没有「${esc(platName)}」的视频。点上方按钮添加视频 + 同名 .json（platforms 写 ${plat}）。</div>`;
+      $('#videoSelCount').textContent='';return;
+    }
+    box.innerHTML=shown.map(f=>{
       const dtc=f.detection||{status:'none',platforms:[],message:''};
-      const cls=dtc.status==='ok'?'ok':(dtc.status==='none'?'none':'amb');
-      const txt=dtc.status==='ok'?('识别：'+(dtc.names||[]).join('、')):(dtc.status==='none'?'未标注平台':'标注异常');
+      const ps=dtc.platforms||[];
+      const mine=ps.includes(plat);
+      const cls=mine?'ok':(ps.length?'amb':'none');
+      const txt=mine?('识别：'+platName):(ps.length?('其他平台：'+(dtc.names||[]).join('、')):'未标注 · 点此编辑自动归入本平台');
+      const dis=mine?'':'disabled';
       return `<div class="item ${videoSelected.has(f.name)?'checked':''}" onclick="selectVideo('${esc(f.name)}')">
         <div class="top">
-          <input type="checkbox" ${videoSelected.has(f.name)?'checked':''} onclick="event.stopPropagation();toggleVideoSel('${esc(f.name)}',this.checked)" />
+          <input type="checkbox" ${videoSelected.has(f.name)?'checked':''} ${dis} onclick="event.stopPropagation();toggleVideoSel('${esc(f.name)}',this.checked)" />
           <span class="name" title="${esc(f.name)}">${esc(f.name)}</span>
           <span class="size">${(f.size/1024/1024).toFixed(1)} MB</span>
           <button class="tiny danger" onclick="event.stopPropagation();videoFileAction('delete','${esc(f.name)}')">删除</button>
@@ -530,7 +613,7 @@ async function loadVideoFiles(){
         <div class="meta"><span class="badge ${cls}">${esc(txt)}</span>${f.meta&&f.meta.title?`<span class="badge plat">${esc(f.meta.title)}</span>`:''}</div>
       </div>`;
     }).join('');
-    $('#videoSelCount').textContent=`已选 ${videoSelected.size} / ${VIDEO_FILES.length}`;
+    $('#videoSelCount').textContent=`已选 ${videoSelected.size} / ${shown.length}`;
     if(videoCurrent&&VIDEO_FILES.some(f=>f.name===videoCurrent))loadVideoPreview(videoCurrent);
   }catch(e){toast('视频列表加载失败：'+e.message);}
 }
@@ -558,7 +641,8 @@ async function saveVideoMeta(){
   const title=$('#veTitle').value.trim();
   if(!title){toast('标题不能为空');return;}
   const f=VIDEO_FILES.find(x=>x.name===videoCurrent);
-  const platforms=(f&&f.detection&&f.detection.platforms)||[];
+  const detected=(f&&f.detection&&f.detection.platforms)||[];
+  const platforms=detected.length?detected:[currentVideoPlatform];
   try{
     const r=await post('/api/video/file',{action:'save-meta',dir:'pending',file:videoCurrent,
       meta:{title,description:$('#veDesc').value,platforms}});
@@ -575,7 +659,7 @@ async function addVideoFiles(input){
     }catch(e){toast(f.name+'：'+e.message);}
   }
   input.value='';toast(`已添加 ${ok} 个视频/元数据文件`);
-  await loadVideoFiles();switchView('video');
+  switchView('video-publish');
 }
 async function videoFileAction(action,name){
   if(action==='delete'&&!confirm('确定删除「'+name+'」？将移入 .回收站。'))return;
@@ -597,7 +681,7 @@ async function startVideoUpload(){
   if(noPlatform.length){toast('有 '+noPlatform.length+' 个视频未标注平台（写同名 .json 的 platforms 字段）');return;}
   try{
     const r=await post('/api/video/upload-task',{
-      plan:files.map(f=>({file:f.name})),
+      plan:files.map(f=>({file:f.name,platform:currentVideoPlatform})),
       autoPublish:$('#optVideoAuto').checked,
       moveAfter:$('#optVideoMove').checked,
     });

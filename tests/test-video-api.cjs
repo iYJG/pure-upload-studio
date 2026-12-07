@@ -75,7 +75,31 @@ const post = (p, body) => api(p, { method: 'POST', headers: { 'Content-Type': 'a
   const pv2 = await post('/api/video/preview', { file: '头条-测试视频.mp4' });
   t('改后标题生效', pv2.title === '改后标题', pv2);
 
-  console.log('== 4. 删除 ==');
+  console.log('== 4. 平台分发（验证 platform 透传）==');
+  async function waitTask(id) {
+    for (let i = 0; i < 50; i++) {
+      const j = await api('/api/task?id=' + encodeURIComponent(id));
+      if (j && j.done) return j;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return null;
+  }
+  // 先存一份空配置，让 upload-task 的配置检查通过（不触发真实发布）
+  await post('/api/config', { accounts: {}, options: {} });
+  const t1 = await post('/api/video/upload-task', {
+    plan: [{ file: '头条-测试视频.mp4', platform: 'baijiahao' }], autoPublish: false, moveAfter: false,
+  });
+  const j1 = await waitTask(t1.taskId);
+  t('任务返回 taskId', !!t1.taskId, t1);
+  t('platform=baijiahao 走未接入分支', !!(j1 && j1.results[0] && j1.results[0].platform === 'baijiahao' && j1.results[0].error.includes('尚未接入')), j1 && j1.results);
+  t('日志标注目标平台', !!(j1 && j1.logs.some((x) => x.includes('百家号'))), j1 && j1.logs);
+  const t2 = await post('/api/video/upload-task', {
+    plan: [{ file: '头条-测试视频.mp4', platform: 'toutiao' }], autoPublish: false, moveAfter: false,
+  });
+  const j2 = await waitTask(t2.taskId);
+  t('platform=toutiao 走头条登录检查', !!(j2 && j2.results[0] && j2.results[0].platform === 'toutiao' && j2.results[0].error.includes('未配置登录')), j2 && j2.results);
+
+  console.log('== 5. 删除 ==');
   const del = await post('/api/video/file', { action: 'delete', dir: 'pending', file: '头条-测试视频.mp4' });
   t('删除成功', del.ok === true, del);
   const st2 = await api('/api/status');

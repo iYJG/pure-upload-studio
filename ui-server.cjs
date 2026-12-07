@@ -288,22 +288,30 @@ async function handleVideoPreview(req, res) {
   }
 }
 
-/** 视频发布任务（当前仅头条） */
+/** 视频发布任务：按平台分发（当前仅头条已接入） */
 async function runVideoTask(task, plan, cfg, moveAfter) {
   const push = (m) => { task.logs.push(m); };
-  const total = plan.reduce((n, x) => n + 1, 0);
-  push(`视频任务：${total} 个作品 → 今日头条`);
+  const total = plan.length;
+  const targets = [...new Set(plan.map((x) => x.platform || 'toutiao'))].map((p) => LABELS[p] || p).join('、');
+  push(`视频任务：${total} 个作品 → ${targets}`);
   for (const item of plan) {
+    const platform = item.platform || 'toutiao';
+    const label = LABELS[platform] || platform;
     const safe = safeFileName(item.file);
     const videoPath = safe ? path.join(VIDEO_PENDING_DIR, safe) : '';
     if (!videoPath || !fs.existsSync(videoPath)) { push(`跳过不存在的文件：${item.file}`); continue; }
+    if (platform !== 'toutiao') {
+      push(`⏭️ ${item.file}：${label} 视频发布尚未接入`);
+      task.results.push({ file: item.file, platform, ok: false, error: `${label} 视频发布尚未接入` });
+      continue;
+    }
     let w;
     try { w = parseVideoWork(videoPath); }
-    catch (e) { push(`解析失败 ${item.file}：${e.message}`); task.results.push({ file: item.file, ok: false, error: e.message }); continue; }
+    catch (e) { push(`解析失败 ${item.file}：${e.message}`); task.results.push({ file: item.file, platform, ok: false, error: e.message }); continue; }
     const acc = (cfg.accounts || {}).toutiao || {};
     if (!String(acc.cookie || '').trim()) {
       push('⚠️ 头条未配置登录（Cookie 为空），跳过');
-      task.results.push({ file: item.file, ok: false, error: '头条未配置登录' });
+      task.results.push({ file: item.file, platform, ok: false, error: '头条未配置登录' });
       continue;
     }
     push(`▶ ${w.title || item.file} 上传中…`);
@@ -326,7 +334,7 @@ async function runVideoTask(task, plan, cfg, moveAfter) {
     push(`${ok ? '✅' : '❌'} ${w.title || item.file} ${ok ? ('提交成功' + methodTag) : ('失败：' + (r.error || ''))}`);
     if (r.note) push(`  ℹ️ ${r.note}`);
     task.results.push({
-      file: item.file, ok, error: r.error || '', method: r.method || '',
+      file: item.file, platform, ok, error: r.error || '', method: r.method || '',
       note: r.note || '', screenshot: r.screenshot || '', dom: r.dom || '',
     });
     if (moveAfter && fs.existsSync(videoPath) && ok && r.method === 'publish') {
@@ -349,18 +357,24 @@ async function runVideoTask(task, plan, cfg, moveAfter) {
 async function handleVideoUploadTask(req, res) {
   const body = await bodyJSON(req);
   const plan = Array.isArray(body.plan) ? body.plan : [];
-  const files = Array.isArray(body.files) ? body.files : (plan.length ? plan.map((x) => x.file) : []);
-  if (!files.length) return json(res, 400, { error: '请至少勾选一个视频' });
+  const files = Array.isArray(body.files) ? body.files : (plan.length ? plan.map((x) => (x && x.file) || x) : []);
+  const defaultPlatform = String(body.platform || 'toutiao');
+  // 保留每个视频各自选择的目标平台；旧前端只传 files 时回退到统一平台
+  const items = plan.length
+    ? plan.map((x) => ({
+        file: safeFileName((x && x.file) || x),
+        platform: String((x && x.platform) || defaultPlatform),
+        autoPublish: body.autoPublish !== false,
+      }))
+    : files.map((f) => ({ file: safeFileName(f), platform: defaultPlatform, autoPublish: body.autoPublish !== false }));
+  if (!items.length) return json(res, 400, { error: '请至少勾选一个视频' });
   const cfg = loadRawConfig();
   if (!cfg) return json(res, 400, { error: '请先在「设置」页保存登录配置' });
   const id = `vtask_${++taskSeq}_${Date.now()}`;
   const task = { id, status: 'running', logs: [], results: [], done: false, createdAt: new Date().toISOString() };
   tasks.set(id, task);
   const moveAfter = body.moveAfter !== false;
-  setImmediate(() => runVideoTask(task, files.map((f) => ({
-    file: safeFileName(f),
-    autoPublish: body.autoPublish !== false,
-  })), cfg, moveAfter).catch((e) => {
+  setImmediate(() => runVideoTask(task, items, cfg, moveAfter).catch((e) => {
     task.logs.push('致命错误：' + e.message); task.status = 'error'; task.done = true;
   }));
   json(res, 200, { taskId: id });
