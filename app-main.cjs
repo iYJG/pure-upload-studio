@@ -20,7 +20,8 @@ let tray = null;
 let serverStarted = false;
 
 function initDataDir() {
-  for (const d of [DATA_DIR, PENDING_DIR, path.join(DATA_DIR, '已发布'), path.join(DATA_DIR, '失败'), path.join(DATA_DIR, 'logs')]) {
+  for (const d of [DATA_DIR, PENDING_DIR, path.join(DATA_DIR, '已发布'), path.join(DATA_DIR, '失败'), path.join(DATA_DIR, 'logs'),
+    path.join(DATA_DIR, '视频待发布'), path.join(DATA_DIR, '视频已发布'), path.join(DATA_DIR, '视频失败')]) {
     fs.mkdirSync(d, { recursive: true });
   }
   // 首次启动：从安装目录复制示例作品过去，方便用户参考格式
