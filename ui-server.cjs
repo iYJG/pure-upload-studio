@@ -329,7 +329,8 @@ async function runVideoTask(task, plan, cfg, moveAfter) {
         description: w.description,
         cover: w.cover,
         dataRoot: DATA_ROOT,
-        headless: false,
+        // 默认后台静默运行：不弹出浏览器窗口，体验和发 HTML 一样
+        headless: item.headless !== false,
         autoPublish: item.autoPublish !== false,
         onLog: (m) => push(`  ${m}`),
       });
@@ -370,8 +371,12 @@ async function handleVideoUploadTask(req, res) {
         file: safeFileName((x && x.file) || x),
         platform: String((x && x.platform) || defaultPlatform),
         autoPublish: body.autoPublish !== false,
+        headless: body.headless !== false,
       }))
-    : files.map((f) => ({ file: safeFileName(f), platform: defaultPlatform, autoPublish: body.autoPublish !== false }));
+    : files.map((f) => ({
+        file: safeFileName(f), platform: defaultPlatform,
+        autoPublish: body.autoPublish !== false, headless: body.headless !== false,
+      }));
   if (!items.length) return json(res, 400, { error: '请至少勾选一个视频' });
   const cfg = loadRawConfig();
   if (!cfg) return json(res, 400, { error: '请先在「设置」页保存登录配置' });

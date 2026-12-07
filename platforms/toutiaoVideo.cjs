@@ -18,7 +18,9 @@ const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
   '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
-const VIDEO_PUBLISH_URL = 'https://mp.toutiao.com/profile_v4/video/publish';
+// 2026-12 头条视频发布页已迁移：旧 /video/publish 只会白屏，新页是 /xigua/upload-video
+const VIDEO_PUBLISH_URL = 'https://mp.toutiao.com/profile_v4/xigua/upload-video';
+const VIDEO_PUBLISH_URL_LEGACY = 'https://mp.toutiao.com/profile_v4/video/publish';
 const MANAGE_URL_RE = /profile_v4\/(video|content)\/(manage|list)|publish\/success|article\/manage/;
 
 // ---------- selector 候选表（按命中概率排序，可随时增补） ----------
@@ -29,6 +31,9 @@ const SEL = {
     'input[type="file"]',
   ],
   title: [
+    // 新版西瓜/头条视频发布页：标题框 placeholder 是「请输入 1～30 个字符」
+    'input.xigua-input[placeholder*="字符"]',
+    'input[placeholder*="1～30"]',
     'input[placeholder*="标题"]',
     'textarea[placeholder*="标题"]',
     '.title-input input',
@@ -36,6 +41,7 @@ const SEL = {
     '[class*="title"] input:not([type="file"])',
   ],
   description: [
+    'textarea[placeholder*="视频简介"]',
     'textarea[placeholder*="简介"]',
     'textarea[placeholder*="描述"]',
     'textarea[placeholder*="介绍"]',
@@ -46,18 +52,15 @@ const SEL = {
     'input[type="file"][accept*="image"]',
     'input[type="file"]:not([accept*="video"])',
   ],
-  uploadDone: [
-    'text=上传成功',
-    'text=上传完成',
-    'input[placeholder*="标题"]',
-    '[class*="upload"][class*="success"]',
-    '[class*="video-item"]',
-  ],
   publishBtn: [
-    'button:has-text("发布")',
-    'text=发布',
-    '[class*="publish"] button',
-    'button[class*="publish"]',
+    // 新版精确按钮：class=action-footer-btn submit；不能模糊匹配「定时发布」
+    'button.action-footer-btn.submit',
+    'button:text-is("发布")',
+    'button:has-text("发布"):not(:has-text("定时")):not(:has-text("草稿"))',
+  ],
+  dismissTip: [
+    'text=我知道了',
+    'button:has-text("我知道了")',
   ],
   successToast: [
     'text=发布成功',
@@ -162,16 +165,63 @@ async function setInputFilesByCandidates(page, selectors, filePaths, log) {
   log(`  ✓ 文件已上传（selector: ${sel}）`);
   return { ok: true, sel };
 }
-async function waitUploadDone(page, log, timeoutMs = 300000) {
-  log('  等待视频上传与转码完成（最长 5 分钟）…');
+/** 等待发布页渲染出上传控件（头条新版偶发白屏，必要时刷新一次） */
+async function waitUploadInput(page, log, timeoutMs = 60000) {
   const deadline = Date.now() + timeoutMs;
-  let tick = 0;
+  let refreshed = false;
   while (Date.now() < deadline) {
-    const r = await firstVisible(page, SEL.uploadDone, 1200);
-    if (r.loc) { log(`  ✓ 上传完成信号：${r.sel}`); return true; }
-    const el = Math.round((timeoutMs - Math.max(0, deadline - Date.now())) / 1000);
-    if (el - tick >= 30) { log(`  … 仍在上传 ${el}s`); tick = el; }
+    for (const s of SEL.fileInput) {
+      try {
+        const loc = page.locator(s).first();
+        await loc.waitFor({ state: 'attached', timeout: 1200 });
+        return { loc, sel: s };
+      } catch {}
+    }
+    if (!refreshed && Date.now() > deadline - timeoutMs + 6000) {
+      refreshed = true;
+      log('  ℹ 发布页渲染较慢，刷新一次…');
+      try { await page.reload({ waitUntil: 'domcontentloaded', timeout: 30000 }); } catch {}
+    }
     await new Promise((r2) => setTimeout(r2, 1500));
+  }
+  return { loc: null, sel: '' };
+}
+
+/** 按文件大小估算上传超时（头条实测约 20~30KB/s，至少 5 分钟，最多 2 小时） */
+function uploadTimeoutFor(videoPath) {
+  let size = 0;
+  try { size = fs.statSync(videoPath).size; } catch {}
+  return Math.max(300000, Math.min(7200000, Math.ceil(size / 20480) * 1000 * 1.5));
+}
+
+/** 等待上传结束：不再显示「上传中」且出现成功/转码信号即完成 */
+async function waitUploadDone(page, log, videoPath, timeoutMs) {
+  const total = timeoutMs || uploadTimeoutFor(videoPath);
+  log(`  等待视频上传完成（预计 ${Math.round(total / 60000)} 分钟，后台运行无需看网页）…`);
+  const deadline = Date.now() + total;
+  let tick = 0;
+  let lastPct = '';
+  while (Date.now() < deadline) {
+    const body = (await page.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ');
+    const m = body.match(/上传中[^%]{0,40}(\d+(?:\.\d+)?)%/);
+    if (m) {
+      if (m[1] !== lastPct) {
+        const info = body.match(/已上传:\s*([^\s]+)/);
+        log(`  … 上传 ${m[1]}%${info ? '（' + info[1] + '）' : ''}`);
+        lastPct = m[1];
+      }
+    } else if (/上传成功|上传完成|转码中|发布成功/.test(body)) {
+      log('  ✓ 视频上传完成');
+      return true;
+    } else {
+      // 没有「上传中」也没有明确成功文案：再确认一次，避免页面尚未刷新
+      await new Promise((r2) => setTimeout(r2, 2000));
+      const body2 = (await page.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ');
+      if (!/上传中/.test(body2)) { log('  ✓ 上传已结束'); return true; }
+    }
+    const el = Math.round((total - Math.max(0, deadline - Date.now())) / 1000);
+    if (el - tick >= 30) { log(`  … 仍在上传 ${el}s`); tick = el; }
+    await new Promise((r2) => setTimeout(r2, 2000));
   }
   log('  ⚠ 等待上传超时，继续尝试填写');
   return false;
@@ -204,7 +254,7 @@ async function dumpFailure(page, dataRoot, tag) {
 async function publishVideo(opts = {}) {
   const o = Object.assign({
     cookie: '', videoPath: '', title: '', description: '', cover: '',
-    dataRoot: __dirname, headless: false, autoPublish: true,
+    dataRoot: __dirname, headless: true, autoPublish: true,
   }, opts);
   const log = (m) => { if (typeof o.onLog === 'function') o.onLog(m); };
 
@@ -255,9 +305,9 @@ async function publishVideo(opts = {}) {
   const page = context.pages()[0] || await context.newPage();
   page.setDefaultTimeout(10000);
   try {
-    log('打开视频发布页…');
+    log('打开视频发布页（后台运行，不显示网页窗口）…');
     await page.goto(VIDEO_PUBLISH_URL, { waitUntil: 'domcontentloaded', timeout: 60000 });
-    await page.waitForTimeout(2000);
+    await page.waitForTimeout(1500);
 
     // 若用户手填了 Cookie，补充注入（持久化 profile 通常已带登录态）
     if (o.cookie) {
@@ -276,13 +326,27 @@ async function publishVideo(opts = {}) {
       return { success: false, error: '头条登录态失效，请到「设置」页重新扫码登录', ...dump };
     }
 
-    log('上传视频文件…');
-    const up = await setInputFilesByCandidates(page, SEL.fileInput, [o.videoPath], log);
-    if (!up.ok) {
+    log('等待发布页上传控件…');
+    const upInput = await waitUploadInput(page, log);
+    if (!upInput.loc) {
       const dump = await dumpFailure(page, dataRoot, 'no-file-input');
       return { success: false, error: '未找到视频上传控件（平台可能改版），已保存现场截图', ...dump };
     }
-    await waitUploadDone(page, log);
+    log('上传视频文件…');
+    try {
+      await upInput.loc.setInputFiles([o.videoPath], { timeout: 30000 });
+      log(`  ✓ 文件已上传（selector: ${upInput.sel}）`);
+    } catch (e) {
+      const dump = await dumpFailure(page, dataRoot, 'file-error');
+      return { success: false, error: '选择视频文件失败：' + e.message, ...dump };
+    }
+    await waitUploadDone(page, log, o.videoPath);
+
+    // 新版发布页会弹「视频生成图文，同时发布得额外收益」提示，先关掉避免遮挡
+    try {
+      const tip = await firstVisible(page, SEL.dismissTip, 1200);
+      if (tip.loc) { await tip.loc.click({ timeout: 3000 }); log('  ✓ 已关闭提示弹窗'); }
+    } catch {}
 
     log('填写标题与简介…');
     const titleOk = await fillByCandidates(page, SEL.title, o.title, log);
@@ -293,8 +357,11 @@ async function publishVideo(opts = {}) {
       await setInputFilesByCandidates(page, SEL.coverInput, [o.cover], log).catch(() => {});
     }
 
-    // 辅助模式：填完即停，让用户手动确认发布（最稳，抗改版）
+    // 辅助模式：填完即停，让用户手动确认发布（必须显示浏览器窗口）
     if (o.autoPublish === false) {
+      if (o.headless) {
+        return { success: false, error: '静默模式下需要勾选「自动点发布」；若要人工确认，请取消「静默发布」后重试' };
+      }
       log('ℹ 辅助模式：信息已填好，请在浏览器里核对并手动点「发布」');
       await page.waitForTimeout(1500);
       o._keepOpen = true; // 保持浏览器打开，供用户手动发布
@@ -305,6 +372,9 @@ async function publishVideo(opts = {}) {
     const btn = await firstVisible(page, SEL.publishBtn, 2000);
     if (!btn.loc) {
       const dump = await dumpFailure(page, dataRoot, 'no-publish-btn');
+      if (o.headless) {
+        return { success: false, error: '未找到发布按钮（平台可能改版），已保存现场截图；可取消「静默发布」后人工处理', ...dump };
+      }
       log('ℹ 自动发布按钮未找到，已降级为辅助模式：请在浏览器里手动点发布');
       o._keepOpen = true;
       return { success: true, method: 'assist', note: '自动按钮未找到，已停在发布页请手动发布', ...dump };
@@ -321,6 +391,9 @@ async function publishVideo(opts = {}) {
 
     // 未拿到明确成功信号 → 不误报失败，降级辅助
     const dump = await dumpFailure(page, dataRoot, 'publish-unconfirmed');
+    if (o.headless) {
+      return { success: false, error: '已点击发布但未捕获成功提示，结果待人工确认（已保存现场截图）', ...dump };
+    }
     log('ℹ 未捕获到明确成功提示，已停在发布页供人工确认（截图已保存）');
     o._keepOpen = true;
     return { success: true, method: 'assist', note: '发布结果待人工确认', ...dump };
@@ -362,7 +435,7 @@ async function probeVideoPage(opts = {}) {
   const page = context.pages()[0] || await context.newPage();
   try {
     await page.goto(VIDEO_PUBLISH_URL, { waitUntil: 'domcontentloaded', timeout: 60000 });
-    await page.waitForTimeout(3000);
+    await page.waitForTimeout(5000);
     const logDir = path.join(dataRoot, 'logs');
     fs.mkdirSync(logDir, { recursive: true });
     const domPath = path.join(logDir, `toutiao-video-probe-${Date.now()}.html`);
@@ -381,5 +454,6 @@ async function probeVideoPage(opts = {}) {
 
 module.exports = {
   publishVideo, probeVideoPage, judgePublish, pickSelector, describeSelectors,
-  SEL, VIDEO_PUBLISH_URL,
+  waitUploadInput, waitUploadDone, uploadTimeoutFor,
+  SEL, VIDEO_PUBLISH_URL, VIDEO_PUBLISH_URL_LEGACY,
 };

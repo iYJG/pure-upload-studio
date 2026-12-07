@@ -22,10 +22,15 @@ t('pickSelector 跳过已用', () => {
   assert.equal(tv.pickSelector(['a'], ['a']), '');
 });
 t('selector 候选表齐全', () => {
-  ['fileInput', 'title', 'description', 'publishBtn', 'uploadDone'].forEach((k) => {
+  ['fileInput', 'title', 'description', 'publishBtn', 'dismissTip'].forEach((k) => {
     assert.ok(tv.SEL[k] && tv.SEL[k].length > 0, k);
   });
+  assert.ok(tv.VIDEO_PUBLISH_URL.includes('/xigua/upload-video'), '发布页已迁移到新地址');
 });
+t('上传超时按文件大小估算', () => {
+  assert.ok(tv.uploadTimeoutFor(videoPathForTest()) >= 300000);
+});
+function videoPathForTest() { return path.join(os.tmpdir(), 'nonexistent-for-timeout.mp4'); }
 t('发布成功判定 - URL', () => {
   const j = tv.judgePublish('https://mp.toutiao.com/profile_v4/video/manage', '');
   assert.equal(j.success, true); assert.equal(j.by, 'url');
@@ -101,11 +106,22 @@ function makeChromium(page, state) {
     const r = await tv.publishVideo({
       videoPath: video, title: '标题', dataRoot: tmp,
       __exe: 'fake.exe', __chromium: makeChromium(page, state),
-      autoPublish: false, onLog: () => {},
+      autoPublish: false, headless: false, onLog: () => {},
     });
     assert.equal(r.success, true);
     assert.equal(r.method, 'assist');
     assert.equal(state.closed, false, '辅助模式必须保持浏览器打开');
+  });
+
+  await at('静默模式拒绝人工辅助', async () => {
+    const { page, state } = makePage('assist');
+    const r = await tv.publishVideo({
+      videoPath: video, title: '标题', dataRoot: tmp,
+      __exe: 'fake.exe', __chromium: makeChromium(page, state),
+      autoPublish: false, headless: true, onLog: () => {},
+    });
+    assert.equal(r.success, false);
+    assert.ok(/静默模式/.test(r.error));
   });
 
   await at('未确认时降级辅助且不误报成功', async () => {
@@ -113,7 +129,7 @@ function makeChromium(page, state) {
     const r = await tv.publishVideo({
       videoPath: video, title: '标题', dataRoot: tmp,
       __exe: 'fake.exe', __chromium: makeChromium(page, state),
-      autoPublish: true, onLog: () => {},
+      autoPublish: true, headless: false, onLog: () => {},
     });
     assert.equal(r.success, true);
     assert.equal(r.method, 'assist');

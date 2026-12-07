@@ -274,7 +274,7 @@
       </div>
       <div class="card">
         <h2>说明</h2>
-        <p class="hint" style="margin:0">各平台的视频上传接口互不通用，不能拿图文的通道直接发。当前已打通<b>今日头条</b>创作者后台的视频上传；其余平台后续接入，先把入口留在这里。</p>
+        <p class="hint" style="margin:0">各平台的视频上传接口互不通用，不能拿图文的通道直接发。当前已打通<b>今日头条</b>创作者后台的视频上传，默认<b>后台静默运行</b>（不弹网页窗口，体验和发 HTML 一致）；其余平台后续接入，先把入口留在这里。</p>
       </div>
     </section>
 
@@ -316,11 +316,14 @@
 
       <div class="card">
         <h2><span class="step">3</span>执行视频发布</h2>
-        <p class="hint">默认自动填标题/简介并点发布；如遇平台改版或验证拦截，会自动停在发布页供你手动完成（不会误报失败）。</p>
+        <p class="hint">默认后台静默发布：自动填标题/简介并点发布，全程不弹出网页窗口，和发 HTML 一样。如遇平台验证或改版，取消「静默发布」即可打开网页人工处理。</p>
         <div class="row" style="margin-bottom:12px">
           <button class="primary" id="btnVideoUpload" onclick="startVideoUpload()">开始发布</button>
           <label style="display:flex;align-items:center;gap:7px;font-size:12px;color:var(--sub)">
-            <input type="checkbox" id="optVideoAuto" checked style="accent-color:var(--primary)" />自动点发布（取消则填完停在中台人工确认）
+            <input type="checkbox" id="optVideoSilent" checked style="accent-color:var(--primary)" />静默发布（不打开网页）
+          </label>
+          <label style="display:flex;align-items:center;gap:7px;font-size:12px;color:var(--sub)">
+            <input type="checkbox" id="optVideoAuto" checked style="accent-color:var(--primary)" />自动点发布（静默模式下需保持勾选）
           </label>
           <label style="display:flex;align-items:center;gap:7px;font-size:12px;color:var(--sub)">
             <input type="checkbox" id="optVideoMove" checked style="accent-color:var(--primary)" />完成后移入「视频已发布」
@@ -682,6 +685,7 @@ async function startVideoUpload(){
     const r=await post('/api/video/upload-task',{
       plan:files.map(f=>({file:f.name,platform:currentVideoPlatform})),
       autoPublish:$('#optVideoAuto').checked,
+      headless:$('#optVideoSilent').checked,
       moveAfter:$('#optVideoMove').checked,
     });
     $('#btnVideoUpload').disabled=true;$('#videoResult').innerHTML='';$('#videoLog').textContent='';
