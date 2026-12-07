@@ -19,7 +19,7 @@ const post = (p, body) => api(p, { method: 'POST', headers: { 'Content-Type': 'a
 
 (async () => {
   const child = spawn(process.execPath, ['ui-server.cjs'], {
-    cwd: __dirname,
+    cwd: path.dirname(__dirname),
     env: { ...process.env, UI_PORT: String(PORT), BJH_DATA_DIR: tmp },
     stdio: ['ignore', 'pipe', 'pipe'],
   });

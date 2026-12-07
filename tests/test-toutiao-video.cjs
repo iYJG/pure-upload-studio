@@ -3,7 +3,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const assert = require('assert');
-const tv = require('./platforms/toutiaoVideo.cjs');
+const tv = require('../platforms/toutiaoVideo.cjs');
 
 let pass = 0, fail = 0;
 function t(name, fn) {

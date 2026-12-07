@@ -3,7 +3,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const assert = require('assert');
-const { parseVideoWork, findMetaFile, isVideoFile } = require('./lib/video-parse.cjs');
+const { parseVideoWork, findMetaFile, isVideoFile } = require('../lib/video-parse.cjs');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vp-test-'));
 let pass = 0, fail = 0;
