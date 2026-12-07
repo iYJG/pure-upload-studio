@@ -87,7 +87,17 @@ if (!gotLock) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    if (mainWindow) { if (mainWindow.isMinimized()) mainWindow.restore(); mainWindow.focus(); }
+    // 用户再次双击桌面图标：无论旧实例处于「窗口已关（驻留托盘，mainWindow=null）」
+    // 还是「窗口隐藏/最小化」状态，都必须把窗口重新显示出来。
+    // 旧实现在 mainWindow=null 时什么都不做，导致新进程被单实例锁挡掉后闪退、
+    // 旧进程又没窗口 —— 表现就是「打不开、一直闪退」。
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      createWindow();
+      return;
+    }
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    if (!mainWindow.isVisible()) mainWindow.show();
+    mainWindow.focus();
   });
 
   app.whenReady().then(async () => {
@@ -104,10 +114,9 @@ if (!gotLock) {
   });
 
   app.on('window-all-closed', () => {
-    // 有托盘时关窗口不退出，驻留托盘；若要彻底退出走托盘菜单
-    if (process.platform !== 'darwin') {
-      // 不调用 app.quit()，保留托盘
-    }
+    // 关窗口即退出：避免进程驻留托盘但无窗口，导致再次双击被单实例锁挡掉、
+    // 表现为「打不开/闪退」。托盘保留仅用于快速打开数据目录等辅助操作。
+    if (process.platform !== 'darwin') app.quit();
   });
 
   app.on('before-quit', () => {
