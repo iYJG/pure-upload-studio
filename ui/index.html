@@ -186,6 +186,7 @@
     </div>
     <nav class="nav">
       <button data-view="work" class="active"><span class="ic">▤</span>发布工作台<span class="cnt" id="navPending">0</span></button>
+      <button data-view="video"><span class="ic">▶</span>视频发布<span class="cnt" id="navVideo">0</span></button>
       <button data-view="library"><span class="ic">▦</span>作品库<span class="cnt" id="navLib">0</span></button>
       <button data-view="settings"><span class="ic">⚙</span>设置</button>
     </nav>
@@ -245,7 +246,55 @@
       </div>
     </section>
 
-    <!-- ============ 视图 2：作品库 ============ -->
+    <!-- ============ 视图 2：视频发布 ============ -->
+    <section class="view" id="view-video">
+      <div class="card">
+        <h2><span class="step">1</span>添加视频与元数据</h2>
+        <p class="hint">视频文件（mp4/mov/webm/mkv/avi/flv/m4v）可直接拖入；标题/简介/平台写在<b>同名</b>元数据文件里（如 <code>视频.mp4</code> 配 <code>视频.json</code> 或 <code>视频.md</code>），也可以上传后在列表里直接编辑。</p>
+        <div class="row" style="margin-bottom:12px">
+          <button onclick="document.getElementById('videoFileInput').click()">＋ 选择视频 / 元数据</button>
+          <button class="tiny" onclick="loadVideoFiles()">刷新</button>
+          <button class="tiny" onclick="videoProbe()">🔍 诊断发布页</button>
+          <span id="videoSelCount" style="font-size:12px;color:var(--sub)"></span>
+          <input type="file" id="videoFileInput" multiple accept=".mp4,.mov,.webm,.mkv,.avi,.flv,.m4v,.json,.md,.txt,.markdown" onchange="addVideoFiles(this)" />
+        </div>
+        <div class="filelist" id="videoList" style="max-height:300px"><div class="empty">加载中…</div></div>
+      </div>
+
+      <div class="card">
+        <h2><span class="step">2</span>编辑标题 / 简介</h2>
+        <p class="hint">点上方视频条目即可载入。自动识别的平台取自同名元数据文件；未识别时会提示，可发布前手动补一个 <code>.json</code>。</p>
+        <div id="videoEditor" style="display:none">
+          <div style="font-size:12px;color:var(--sub);margin-bottom:10px" id="videoEditName"></div>
+          <input type="text" id="veTitle" placeholder="视频标题" style="width:100%;margin-bottom:10px" />
+          <textarea id="veDesc" placeholder="简介 / 描述（可选）" rows="3"></textarea>
+          <div class="row" style="margin-top:11px">
+            <span id="veDetect" style="font-size:12px;color:var(--sub)"></span>
+            <span class="head-spacer"></span>
+            <button class="tiny primary" onclick="saveVideoMeta()">保存元数据</button>
+          </div>
+        </div>
+        <div class="empty" id="videoEditEmpty">请先在上方选择一个视频</div>
+      </div>
+
+      <div class="card">
+        <h2><span class="step">3</span>执行视频发布</h2>
+        <p class="hint">当前支持<b>今日头条</b>。默认自动填标题/简介并点发布；如遇平台改版或验证拦截，会自动停在发布页供你手动完成（不会误报失败）。</p>
+        <div class="row" style="margin-bottom:12px">
+          <button class="primary" id="btnVideoUpload" onclick="startVideoUpload()">开始发布</button>
+          <label style="display:flex;align-items:center;gap:7px;font-size:12px;color:var(--sub)">
+            <input type="checkbox" id="optVideoAuto" checked style="accent-color:var(--primary)" />自动点发布（取消则填完停在中台人工确认）
+          </label>
+          <label style="display:flex;align-items:center;gap:7px;font-size:12px;color:var(--sub)">
+            <input type="checkbox" id="optVideoMove" checked style="accent-color:var(--primary)" />完成后移入「视频已发布」
+          </label>
+        </div>
+        <div id="videoLog" style="background:rgba(255,255,255,.55);border:1px solid var(--line);border-radius:12px;padding:14px 16px;height:220px;overflow:auto;font-family:'SF Mono',ui-monospace,Menlo,Consolas,monospace;font-size:12px;line-height:1.65;white-space:pre-wrap;color:#3a3a3c">等待操作…</div>
+        <div class="result" id="videoResult"></div>
+      </div>
+    </section>
+
+    <!-- ============ 视图 3：作品库 ============ -->
     <section class="view" id="view-library">
       <div class="card">
         <h2>作品库</h2>
@@ -328,7 +377,7 @@ const PLAT_META = {
   baijiahao:{name:'百家号',color:'#e64545'}, toutiao:{name:'今日头条',color:'#f04142'},
   xhs:{name:'小红书',color:'#ff2442'}, wechat:{name:'微信公众号',color:'#07c160'},
 };
-const VIEW_TITLE = { work:['发布工作台','识别作品平台，一键发布'], library:['作品库','管理待发布、已发布与失败的作品'], settings:['设置','账号登录与发布选项'] };
+const VIEW_TITLE = { work:['发布工作台','识别作品平台，一键发布'], video:['视频发布','上传视频，自动识别平台并发布'], library:['作品库','管理待发布、已发布与失败的作品'], settings:['设置','账号登录与发布选项'] };
 
 function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(t._t); t._t=setTimeout(()=>t.classList.remove('show'),2600); }
 async function api(url,opts){ const r=await fetch(url,opts); const j=await r.json(); if(!r.ok) throw new Error(j.error||('HTTP '+r.status)); return j; }
@@ -341,6 +390,7 @@ function switchView(v){
   document.querySelectorAll('.view').forEach(s=>s.classList.toggle('active',s.id==='view-'+v));
   $('#pageTitle').textContent=VIEW_TITLE[v][0]; $('#pageSub').textContent=VIEW_TITLE[v][1];
   if(v==='library') loadLibrary();
+  if(v==='video') loadVideoFiles();
   window.scrollTo({top:0,behavior:'smooth'});
 }
 document.querySelectorAll('.nav button').forEach(b=>b.onclick=()=>switchView(b.dataset.view));
@@ -351,6 +401,7 @@ async function loadStatus(){
     $('#cfgState').textContent=STATUS.configExists?'配置已保存':'配置未保存';
     $('#cfgDot').classList.toggle('on',!!STATUS.configExists);
     $('#navPending').textContent=STATUS.files.length;
+    if(STATUS.videoFiles)$('#navVideo').textContent=STATUS.videoFiles.length;
     $('#navLib').textContent=STATUS.counts.done+STATUS.counts.failed;
     renderFiles(); renderAccounts(); renderOptions(); renderPlan();
   }catch(e){toast('加载失败：'+e.message);}
@@ -454,6 +505,120 @@ async function pollTask(id){
   }catch(e){clearInterval(pollTimer);$('#btnUpload').disabled=false;appendLog('轮询失败：'+e.message,'err');}
 }
 function appendLog(msg,cls){const l=$('#log');const d=document.createElement('div');if(cls)d.className=cls;d.textContent=msg;l.appendChild(d);l.scrollTop=l.scrollHeight;}
+
+/* ---------- 视频发布 ---------- */
+let VIDEO_FILES=[], videoSelected=new Set(), videoCurrent='', videoPoll=null;
+
+async function loadVideoFiles(){
+  try{
+    const d=await get('/api/video/library?dir=pending');
+    VIDEO_FILES=d.files||[];
+    $('#navVideo').textContent=VIDEO_FILES.length;
+    const box=$('#videoList');
+    if(!VIDEO_FILES.length){box.innerHTML='<div class="empty">还没有视频，点上方按钮添加</div>';$('#videoSelCount').textContent='';return;}
+    box.innerHTML=VIDEO_FILES.map(f=>{
+      const dtc=f.detection||{status:'none',platforms:[],message:''};
+      const cls=dtc.status==='ok'?'ok':(dtc.status==='none'?'none':'amb');
+      const txt=dtc.status==='ok'?('识别：'+(dtc.names||[]).join('、')):(dtc.status==='none'?'未标注平台':'标注异常');
+      return `<div class="item ${videoSelected.has(f.name)?'checked':''}" onclick="selectVideo('${esc(f.name)}')">
+        <div class="top">
+          <input type="checkbox" ${videoSelected.has(f.name)?'checked':''} onclick="event.stopPropagation();toggleVideoSel('${esc(f.name)}',this.checked)" />
+          <span class="name" title="${esc(f.name)}">${esc(f.name)}</span>
+          <span class="size">${(f.size/1024/1024).toFixed(1)} MB</span>
+          <button class="tiny danger" onclick="event.stopPropagation();videoFileAction('delete','${esc(f.name)}')">删除</button>
+        </div>
+        <div class="meta"><span class="badge ${cls}">${esc(txt)}</span>${f.meta&&f.meta.title?`<span class="badge plat">${esc(f.meta.title)}</span>`:''}</div>
+      </div>`;
+    }).join('');
+    $('#videoSelCount').textContent=`已选 ${videoSelected.size} / ${VIDEO_FILES.length}`;
+    if(videoCurrent&&VIDEO_FILES.some(f=>f.name===videoCurrent))loadVideoPreview(videoCurrent);
+  }catch(e){toast('视频列表加载失败：'+e.message);}
+}
+function toggleVideoSel(name,checked){ checked?videoSelected.add(name):videoSelected.delete(name);loadVideoFiles(); }
+async function selectVideo(name){
+  videoCurrent=name;
+  document.querySelectorAll('#videoList .item').forEach(el=>el.classList.toggle('checked',el.querySelector('.name').textContent===name));
+  await loadVideoPreview(name);
+}
+async function loadVideoPreview(name){
+  try{
+    const r=await post('/api/video/preview',{file:name});
+    if(!r.ok){toast(r.error||'预览失败');return;}
+    $('#videoEditName').textContent=`当前编辑：${name}${r.metaType?'（元数据：'+r.metaType+'）':''}`;
+    $('#veTitle').value=r.title||'';$('#veDesc').value=r.description||'';
+    const d=r.detection||{};
+    $('#veDetect').innerHTML=d.status==='ok'
+      ? `<span class="badge ok">已识别：${esc((d.names||[]).join('、'))}</span>`
+      : `<span class="badge ${d.status==='none'?'none':'amb'}">${esc(d.message||'未标注平台')}</span>`;
+    $('#videoEditor').style.display='block';$('#videoEditEmpty').style.display='none';
+  }catch(e){toast('预览失败：'+e.message);}
+}
+async function saveVideoMeta(){
+  if(!videoCurrent){toast('请先选择视频');return;}
+  const title=$('#veTitle').value.trim();
+  if(!title){toast('标题不能为空');return;}
+  const f=VIDEO_FILES.find(x=>x.name===videoCurrent);
+  const platforms=(f&&f.detection&&f.detection.platforms)||[];
+  try{
+    const r=await post('/api/video/file',{action:'save-meta',dir:'pending',file:videoCurrent,
+      meta:{title,description:$('#veDesc').value,platforms}});
+    toast('元数据已保存：'+r.metaFile);loadVideoFiles();
+  }catch(e){toast('保存失败：'+e.message);}
+}
+async function addVideoFiles(input){
+  const files=[...input.files];if(!files.length)return;let ok=0;
+  for(const f of files){
+    try{
+      const r=await fetch('/api/video/upload?name='+encodeURIComponent(f.name),{
+        method:'POST',headers:{'Content-Type':'application/octet-stream'},body:await f.arrayBuffer()});
+      const j=await r.json();if(j.ok)ok++;else toast(f.name+'：'+j.error);
+    }catch(e){toast(f.name+'：'+e.message);}
+  }
+  input.value='';toast(`已添加 ${ok} 个视频/元数据文件`);
+  await loadVideoFiles();switchView('video');
+}
+async function videoFileAction(action,name){
+  if(action==='delete'&&!confirm('确定删除「'+name+'」？将移入 .回收站。'))return;
+  try{const r=await post('/api/video/file',{action,dir:'pending',file:name});toast(r.note||'已操作');videoSelected.delete(name);loadVideoFiles();}
+  catch(e){toast(e.message);}
+}
+async function videoProbe(){
+  toast('正在打开发布页诊断，请稍候…');
+  try{
+    const r=await post('/api/video/probe',{});
+    if(r.ok)toast('诊断完成：'+r.inputs.length+' 个输入控件，快照已存 logs');
+    else toast('诊断失败：'+(r.error||'未知'));
+  }catch(e){toast('诊断失败：'+e.message);}
+}
+async function startVideoUpload(){
+  const files=VIDEO_FILES.filter(f=>videoSelected.has(f.name));
+  if(!files.length){toast('请先勾选视频');return;}
+  const noPlatform=files.filter(f=>!((f.detection&&f.detection.platforms)||[]).length);
+  if(noPlatform.length){toast('有 '+noPlatform.length+' 个视频未标注平台（写同名 .json 的 platforms 字段）');return;}
+  try{
+    const r=await post('/api/video/upload-task',{
+      plan:files.map(f=>({file:f.name})),
+      autoPublish:$('#optVideoAuto').checked,
+      moveAfter:$('#optVideoMove').checked,
+    });
+    $('#btnVideoUpload').disabled=true;$('#videoResult').innerHTML='';$('#videoLog').textContent='';
+    clearInterval(videoPoll);videoPoll=setInterval(()=>pollVideoTask(r.taskId),1200);pollVideoTask(r.taskId);
+  }catch(e){toast(e.message);}
+}
+async function pollVideoTask(id){
+  try{
+    const j=await api('/api/task?id='+encodeURIComponent(id));
+    const l=$('#videoLog');l.innerHTML='';
+    j.logs.forEach(m=>{let cls='';if(m.startsWith('✅')||m.includes('成功'))cls='ok';else if(m.startsWith('❌')||m.includes('失败'))cls='err';else if(m.startsWith('▶')||m.startsWith('开始'))cls='run';
+      const d=document.createElement('div');d.className=cls;d.textContent=m;l.appendChild(d);});
+    l.scrollTop=l.scrollHeight;
+    if(j.done){
+      clearInterval(videoPoll);$('#btnVideoUpload').disabled=false;
+      $('#videoResult').innerHTML=j.results.map(x=>`<div class="r ${x.ok?'ok':'no'}"><b>${x.ok?'✅':'❌'}</b><span>${esc(x.file)}</span><span style="margin-left:auto;color:var(--sub)">${x.ok?(x.method==='assist'?'人工辅助':(x.note||'已发布')):esc(x.error)}</span></div>`).join('');
+      loadVideoFiles();
+    }
+  }catch(e){clearInterval(videoPoll);$('#btnVideoUpload').disabled=false;toast('轮询失败：'+e.message);}
+}
 
 /* ---------- 作品库 ---------- */
 document.querySelectorAll('.libtab').forEach(b=>b.onclick=()=>{libDir=b.dataset.dir;document.querySelectorAll('.libtab').forEach(x=>x.classList.toggle('on',x===b));loadLibrary();});

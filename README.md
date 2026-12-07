@@ -1,6 +1,6 @@
 # 纯上传台 · Pure Upload Studio
 
-一个本地优先的多平台作品发布工作台：选择作品 → 自动识别目标平台 → 扫码登录 → 一键发布。支持百家号、今日头条、小红书、微信公众号。
+一个本地优先的多平台作品发布工作台：选择作品 → 自动识别目标平台 → 扫码登录 → 一键发布。支持百家号、今日头条、小红书、微信公众号；另设独立的「视频发布」页，通过创作者后台自动化发布视频（当前支持今日头条）。
 
 > **免责声明**：本项目仅用于 AI/自动化发布流程的学习与研究。请遵守各平台的服务条款与内容规范，勿用于批量养号、刷量、侵权或绕过平台风控。使用本项目产生的任何后果由使用者自行承担。
 
@@ -10,7 +10,8 @@
 - **多平台发布**：百家号、今日头条、小红书、微信公众号；每个作品可发布到各自不同的平台。
 - **扫码登录**：本地持久化登录态，Cookie/token 只保存在用户目录，不上传。
 - **图片处理**：本地/网络/data URL 图片；webp/avif 自动转 JPEG（发布端兼容）。
-- **三种页面**：发布工作台、作品库、设置页，配置默认隐藏，集中管理。
+- **视频发布**（独立页面）：mp4/mov/webm 等视频 + 同名 `.json`/`.md` 元数据，自动识别平台；用创作者后台 UI 自动化上传，多候选 selector 抗改版，失败自动降级为人工辅助并保存截图。当前支持今日头条。
+- **四种页面**：发布工作台、视频发布、作品库、设置页，配置默认隐藏，集中管理。
 - **本地优先**：服务端与浏览器/桌面端均在本机运行，不经过第三方中转。
 
 ## 支持平台
@@ -104,6 +105,32 @@ Windows: %APPDATA%\pure-upload-studio\data\
 公众号-标题.html
 ```
 
+### 视频作品的元数据
+
+视频本身不含文字，所以标题/简介/平台写在**同名**元数据文件里（`视频.mp4` 配 `视频.json` 或 `视频.md`）：
+
+```json
+{
+  "title": "视频标题",
+  "description": "视频简介",
+  "platforms": ["toutiao"],
+  "cover": "cover.jpg"
+}
+```
+
+Markdown 形式：
+
+```markdown
+---
+title: 视频标题
+平台: 今日头条
+cover: cover.jpg
+---
+这里是视频简介
+```
+
+元数据没写 `platforms` 时，也支持视频文件名前缀兜底（如 `头条-标题.mp4`）。上传后还能在「视频发布」页里直接编辑标题/简介。视频发布到头条时复用「设置」页扫码得到的登录态；如遇到平台改版导致自动发布按钮找不到，会停在发布页让你手动完成，并把现场截图存到 `logs/`。
+
 别名：`baijiahao/bjh/百家号`、`toutiao/tt/头条/今日头条`、`xhs/小红书/红书`、`wechat/wx/微信/公众号/微信公众号`。多个平台用逗号、顿号、斜杠或空格分隔。
 
 更完整的格式说明见 [`docs/APP使用说明.md`](docs/APP使用说明.md) 与 [`docs/平台标注格式.md`](docs/平台标注格式.md)。
@@ -115,10 +142,10 @@ app-main.cjs        Electron 主进程
 ui-server.cjs       本地 HTTP 服务与 API
 upload.js           发布调度入口
 cli.js              命令行入口
-ui/index.html       三页面前端
-lib/                解析、平台识别、扫码登录、图片处理
-platforms/          各平台发布实现
-tests/              识别与发布 mock 测试
+ui/index.html       四页面前端（含视频发布）
+lib/                解析、平台识别、扫码登录、图片处理、视频解析
+platforms/          各平台发布实现（含头条视频）
+tests/              识别、发布、视频 API 的 mock 与端到端测试
 docs/               使用说明与实现规格
 examples/           示例作品
 config.example.json 配置示例（不含任何真实 Cookie）
@@ -137,6 +164,9 @@ node tests/test-detect.cjs
 node tests/test-qrlogin.cjs
 node tests/test-mock.cjs
 node tests/test-platforms-mock.cjs
+node tests/test-video-parse.cjs
+node tests/test-toutiao-video.cjs
+node tests/test-video-api.cjs
 ```
 
 ## 后续计划

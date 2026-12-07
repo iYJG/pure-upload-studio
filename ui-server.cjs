@@ -10,6 +10,8 @@ const path = require('path');
 const { publish, verify, parseWork, PLATFORMS } = require('./upload.js');
 const { startLogin, SITES } = require('./lib/qrlogin.cjs');
 const { detectPlatforms, platformName } = require('./lib/platform-detect.cjs');
+const { parseVideoWork, isVideoFile } = require('./lib/video-parse.cjs');
+const { publishVideo, probeVideoPage } = require('./platforms/toutiaoVideo.cjs');
 
 // 数据目录与代码目录分离：app 打包后代码在只读 asar，数据必须放可写位置
 const DATA_ROOT = process.env.BJH_DATA_DIR || __dirname;
@@ -19,6 +21,9 @@ const PENDING_DIR = path.join(DATA_ROOT, '待发布');
 const DONE_DIR = path.join(DATA_ROOT, '已发布');
 const FAIL_DIR = path.join(DATA_ROOT, '失败');
 const LOG_DIR = path.join(DATA_ROOT, 'logs');
+const VIDEO_PENDING_DIR = path.join(DATA_ROOT, '视频待发布');
+const VIDEO_DONE_DIR = path.join(DATA_ROOT, '视频已发布');
+const VIDEO_FAIL_DIR = path.join(DATA_ROOT, '视频失败');
 const UI_DIR = path.join(CODE_ROOT, 'ui');
 const PORT = Number(process.env.UI_PORT || 18770);
 const SUPPORTED = new Set(['.md', '.markdown', '.txt', '.html', '.htm', '.json']);
@@ -57,7 +62,7 @@ async function bodyJSON(req) {
 }
 function ensureDirs() {
   // 只创建可写数据目录；UI_DIR 在只读 asar 内，不能 mkdir（否则打包后 ENOTDIR）
-  [DATA_ROOT, PENDING_DIR, DONE_DIR, FAIL_DIR, LOG_DIR].forEach((d) => fs.mkdirSync(d, { recursive: true }));
+  [DATA_ROOT, PENDING_DIR, DONE_DIR, FAIL_DIR, LOG_DIR, VIDEO_PENDING_DIR, VIDEO_DONE_DIR, VIDEO_FAIL_DIR].forEach((d) => fs.mkdirSync(d, { recursive: true }));
 }
 function defaultCfg() {
   return {
@@ -134,9 +139,14 @@ function getStatus() {
   const counts = { done: 0, failed: 0 };
   try { counts.done = fs.readdirSync(DONE_DIR).length; } catch {}
   try { counts.failed = fs.readdirSync(FAIL_DIR).length; } catch {}
+  const videoCounts = { done: 0, failed: 0 };
+  try { videoCounts.done = fs.readdirSync(VIDEO_DONE_DIR).filter((f) => isVideoFile(f)).length; } catch {}
+  try { videoCounts.failed = fs.readdirSync(VIDEO_FAIL_DIR).filter((f) => isVideoFile(f)).length; } catch {}
   return {
     configExists: !!raw,
     platforms, files, counts,
+    videoFiles: getVideoFiles('pending'),
+    videoCounts,
     options: pickOptions(raw || defaultCfg()),
   };
 }
@@ -186,6 +196,234 @@ async function handleSaveFile(req, res) {
   const dest = path.join(PENDING_DIR, safe);
   fs.writeFileSync(dest, buf);
   json(res, 200, { ok: true, name: safe, size: buf.length });
+}
+
+/** 原始二进制 body（视频文件走这条，不经 base64，避免 40MB 上限与内存翻倍） */
+function readBinary(req, maxBytes) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let len = 0;
+    req.on('data', (c) => {
+      chunks.push(c); len += c.length;
+      if (len > maxBytes) { reject(new Error(`文件超过上限 ${Math.round(maxBytes / 1024 / 1024)}MB`)); req.destroy(); }
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+
+/**
+ * 视频文件上传：POST /api/video/upload?name=xxx.mp4
+ * body 是原始二进制；元数据文件（同名 .json/.md）也可用此接口上传
+ */
+async function handleVideoUpload(req, res, u) {
+  const name = safeFileName(u.searchParams.get('name'));
+  if (!name) return json(res, 400, { error: '文件名不合法' });
+  const ext = path.extname(name).toLowerCase();
+  const isMeta = ['.json', '.md', '.txt', '.markdown'].includes(ext);
+  if (!isVideoFile(name) && !isMeta) {
+    return json(res, 400, { error: '不支持的文件类型（视频 mp4/mov/webm/mkv/avi/flv/m4v，或同名元数据 json/md/txt）' });
+  }
+  const maxBytes = isMeta ? 10 * 1024 * 1024 : 4 * 1024 * 1024 * 1024; // 视频上限 4GB
+  let buf;
+  try { buf = await readBinary(req, maxBytes); }
+  catch (e) { return json(res, 400, { error: e.message }); }
+  if (!buf.length) return json(res, 400, { error: '文件内容为空' });
+  ensureDirs();
+  // 元数据必须和视频同名，防止落到别的视频上
+  const dest = path.join(VIDEO_PENDING_DIR, name);
+  fs.writeFileSync(dest, buf);
+  json(res, 200, { ok: true, name, size: buf.length });
+}
+
+/** 视频列表 + 识别状态 */
+function getVideoFiles(dirKey) {
+  const base = { pending: VIDEO_PENDING_DIR, done: VIDEO_DONE_DIR, fail: VIDEO_FAIL_DIR }[dirKey] || VIDEO_PENDING_DIR;
+  let files = [];
+  try {
+    files = fs.readdirSync(base)
+      .filter((f) => isVideoFile(f))
+      .map((f) => {
+        const st = fs.statSync(path.join(base, f));
+        let detection = null;
+        let meta = null;
+        if (dirKey === 'pending') {
+          try {
+            const w = parseVideoWork(path.join(base, f));
+            detection = w.detection;
+            meta = { title: w.title, description: w.description, cover: !!w.cover, metaType: w.metaType };
+          } catch (e) {
+            detection = { status: 'ambiguous', message: '解析失败：' + e.message, platforms: [], names: [] };
+          }
+        }
+        return { name: f, size: st.size, mtime: st.mtime.toISOString(), detection, meta };
+      })
+      .sort((a, b) => b.mtime.localeCompare(a.mtime));
+  } catch {}
+  return files;
+}
+
+/** 视频预览 */
+async function handleVideoPreview(req, res) {
+  const { file } = await bodyJSON(req);
+  const safe = safeFileName(file);
+  const abs = safe ? path.join(VIDEO_PENDING_DIR, safe) : '';
+  if (!abs || !fs.existsSync(abs)) return json(res, 400, { error: '视频不存在' });
+  try {
+    const w = parseVideoWork(abs);
+    json(res, 200, {
+      ok: true,
+      title: w.title,
+      description: w.description,
+      descriptionLength: w.description.length,
+      cover: w.cover ? path.basename(w.cover) : '',
+      platforms: w.platforms,
+      detection: w.detection,
+      metaPath: w.metaPath ? path.basename(w.metaPath) : '',
+      metaType: w.metaType,
+      size: w.size,
+    });
+  } catch (e) {
+    json(res, 200, { ok: false, error: e.message });
+  }
+}
+
+/** 视频发布任务（当前仅头条） */
+async function runVideoTask(task, plan, cfg, moveAfter) {
+  const push = (m) => { task.logs.push(m); };
+  const total = plan.reduce((n, x) => n + 1, 0);
+  push(`视频任务：${total} 个作品 → 今日头条`);
+  for (const item of plan) {
+    const safe = safeFileName(item.file);
+    const videoPath = safe ? path.join(VIDEO_PENDING_DIR, safe) : '';
+    if (!videoPath || !fs.existsSync(videoPath)) { push(`跳过不存在的文件：${item.file}`); continue; }
+    let w;
+    try { w = parseVideoWork(videoPath); }
+    catch (e) { push(`解析失败 ${item.file}：${e.message}`); task.results.push({ file: item.file, ok: false, error: e.message }); continue; }
+    const acc = (cfg.accounts || {}).toutiao || {};
+    if (!String(acc.cookie || '').trim()) {
+      push('⚠️ 头条未配置登录（Cookie 为空），跳过');
+      task.results.push({ file: item.file, ok: false, error: '头条未配置登录' });
+      continue;
+    }
+    push(`▶ ${w.title || item.file} 上传中…`);
+    let r;
+    try {
+      r = await publishVideo({
+        cookie: acc.cookie,
+        videoPath: w.videoPath,
+        title: w.title,
+        description: w.description,
+        cover: w.cover,
+        dataRoot: DATA_ROOT,
+        headless: false,
+        autoPublish: item.autoPublish !== false,
+        onLog: (m) => push(`  ${m}`),
+      });
+    } catch (e) { r = { success: false, error: e.message }; }
+    const ok = !!r.success;
+    const methodTag = r.method === 'assist' ? '（人工辅助）' : '';
+    push(`${ok ? '✅' : '❌'} ${w.title || item.file} ${ok ? ('提交成功' + methodTag) : ('失败：' + (r.error || ''))}`);
+    if (r.note) push(`  ℹ️ ${r.note}`);
+    task.results.push({
+      file: item.file, ok, error: r.error || '', method: r.method || '',
+      note: r.note || '', screenshot: r.screenshot || '', dom: r.dom || '',
+    });
+    if (moveAfter && fs.existsSync(videoPath) && ok && r.method === 'publish') {
+      try {
+        fs.mkdirSync(VIDEO_DONE_DIR, { recursive: true });
+        const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+        fs.renameSync(videoPath, path.join(VIDEO_DONE_DIR, `${ts}_${path.basename(videoPath)}`));
+        if (w.metaPath && fs.existsSync(w.metaPath)) {
+          fs.renameSync(w.metaPath, path.join(VIDEO_DONE_DIR, `${ts}_${path.basename(w.metaPath)}`));
+        }
+        push('📁 视频已移至「视频已发布」');
+      } catch (e) { push(`移动文件失败：${e.message}`); }
+    }
+  }
+  push('任务结束');
+  task.status = task.results.length && task.results.every((r) => r.ok) ? 'done' : 'partial';
+  task.done = true;
+}
+
+async function handleVideoUploadTask(req, res) {
+  const body = await bodyJSON(req);
+  const plan = Array.isArray(body.plan) ? body.plan : [];
+  const files = Array.isArray(body.files) ? body.files : (plan.length ? plan.map((x) => x.file) : []);
+  if (!files.length) return json(res, 400, { error: '请至少勾选一个视频' });
+  const cfg = loadRawConfig();
+  if (!cfg) return json(res, 400, { error: '请先在「设置」页保存登录配置' });
+  const id = `vtask_${++taskSeq}_${Date.now()}`;
+  const task = { id, status: 'running', logs: [], results: [], done: false, createdAt: new Date().toISOString() };
+  tasks.set(id, task);
+  const moveAfter = body.moveAfter !== false;
+  setImmediate(() => runVideoTask(task, files.map((f) => ({
+    file: safeFileName(f),
+    autoPublish: body.autoPublish !== false,
+  })), cfg, moveAfter).catch((e) => {
+    task.logs.push('致命错误：' + e.message); task.status = 'error'; task.done = true;
+  }));
+  json(res, 200, { taskId: id });
+}
+
+/** 视频文件操作：delete / restore / 保存元数据 */
+async function handleVideoFileAction(req, res) {
+  const b = await bodyJSON(req);
+  const { action, file, dir, meta } = b || {};
+  const base = { pending: VIDEO_PENDING_DIR, done: VIDEO_DONE_DIR, fail: VIDEO_FAIL_DIR }[dir];
+  if (!base) return json(res, 400, { error: '未知的分类' });
+  const safe = safeFileName(file);
+  if (!safe) return json(res, 400, { error: '文件名不合法' });
+  const src = path.join(base, safe);
+
+  if (action === 'save-meta') {
+    // 视频上传后，在界面上编辑标题/简介/平台 → 写回同名 .json
+    if (!fs.existsSync(src)) return json(res, 400, { error: '视频不存在' });
+    const metaPath = path.join(base, safe.replace(/\.[^.]+$/, '') + '.json');
+    const out = {
+      title: String(meta.title || '').trim(),
+      description: String(meta.description || '').trim(),
+      platforms: Array.isArray(meta.platforms) ? meta.platforms : [],
+    };
+    if (meta.cover) out.cover = String(meta.cover).trim();
+    fs.writeFileSync(metaPath, JSON.stringify(out, null, 2), 'utf8');
+    return json(res, 200, { ok: true, metaFile: path.basename(metaPath) });
+  }
+  if (!fs.existsSync(src)) return json(res, 400, { error: '文件不存在' });
+  if (action === 'delete') {
+    try {
+      const trashDir = path.join(DATA_ROOT, '.回收站');
+      fs.mkdirSync(trashDir, { recursive: true });
+      // 视频与同名元数据一起移走
+      const metaPath = path.join(base, safe.replace(/\.[^.]+$/, '') + '.json');
+      fs.renameSync(src, path.join(trashDir, `${Date.now()}_${safe}`));
+      if (fs.existsSync(metaPath)) {
+        fs.renameSync(metaPath, path.join(trashDir, `${Date.now()}_${path.basename(metaPath)}`));
+      }
+      return json(res, 200, { ok: true, note: '已移入 .回收站' });
+    } catch (e) { return json(res, 500, { error: e.message }); }
+  }
+  if (action === 'restore') {
+    if (dir === 'pending') return json(res, 400, { error: '已在待发布' });
+    try {
+      fs.renameSync(src, path.join(VIDEO_PENDING_DIR, safe));
+      const metaPath = path.join(base, safe.replace(/\.[^.]+$/, '') + '.json');
+      if (fs.existsSync(metaPath)) {
+        fs.renameSync(metaPath, path.join(VIDEO_PENDING_DIR, path.basename(metaPath)));
+      }
+      return json(res, 200, { ok: true });
+    } catch (e) { return json(res, 500, { error: e.message }); }
+  }
+  return json(res, 400, { error: '未知操作' });
+}
+
+async function handleVideoProbe(req, res) {
+  try {
+    const r = await probeVideoPage({ dataRoot: DATA_ROOT });
+    json(res, 200, r);
+  } catch (e) {
+    json(res, 200, { ok: false, error: e.message });
+  }
 }
 
 async function handlePreview(req, res) {
@@ -420,6 +658,12 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && (p === '/' || p === '/index.html')) return serveHTML(res);
     if (req.method === 'GET' && p === '/api/status') return json(res, 200, getStatus());
     if (req.method === 'GET' && p === '/api/library') return handleLibrary(req, res, u);
+    if (req.method === 'GET' && p === '/api/video/library') return json(res, 200, { dir: u.searchParams.get('dir') || 'pending', files: getVideoFiles(u.searchParams.get('dir') || 'pending') });
+    if (req.method === 'POST' && p === '/api/video/upload') return await handleVideoUpload(req, res, u);
+    if (req.method === 'POST' && p === '/api/video/preview') return await handleVideoPreview(req, res);
+    if (req.method === 'POST' && p === '/api/video/upload-task') return await handleVideoUploadTask(req, res);
+    if (req.method === 'POST' && p === '/api/video/file') return await handleVideoFileAction(req, res);
+    if (req.method === 'POST' && p === '/api/video/probe') return await handleVideoProbe(req, res);
     if (req.method === 'POST' && p === '/api/file') return await handleFileAction(req, res);
     if (req.method === 'POST' && p === '/api/config') return await handleConfig(req, res);
     if (req.method === 'POST' && p === '/api/save-file') return await handleSaveFile(req, res);
