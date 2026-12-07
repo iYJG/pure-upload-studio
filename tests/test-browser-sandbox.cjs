@@ -27,7 +27,8 @@ const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
       headless: false,
       executablePath: CHROME,
       viewport: { width: 900, height: 600 },
-      args: ['--enable-automation', '--disable-blink-features=AutomationControlled', '--disable-dev-shm-usage'],
+      // 与产品代码一致：不传任何自定义参数（--enable-automation 仅供 CDP 读取命令行）
+      args: ['--enable-automation'],
       chromiumSandbox: true,
     });
     console.log('步骤1 沙箱模式启动：成功');
@@ -39,13 +40,17 @@ const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
     // 通过 CDP 读取浏览器实际启动命令行
     const cdp = await ctx.newCDPSession(page);
     const { arguments: argv } = await cdp.send('Browser.getBrowserCommandLine');
-    const hasNoSandbox = argv.some((a) => a === '--no-sandbox' || a.startsWith('--no-sandbox='));
-    console.log('步骤3 浏览器命令行含 --no-sandbox：' + hasNoSandbox);
-    if (hasNoSandbox) {
-      console.log('失败：仍然注入了 --no-sandbox，警告条会复现');
+    // 只检查两个会触发 Chrome「不受支持」警告条的参数。
+    // 注意 --disable-dev-shm-usage 是 Playwright 自己默认注入的，实测不触发该警告，排除。
+    const banned = ['--no-sandbox', '--disable-blink-features=AutomationControlled'];
+    const found = banned.filter((b) => argv.some((a) => a === b || a.startsWith(b + '=')));
+    console.log('步骤3 浏览器命令行违规参数：' + (found.length ? found.join(', ') : '无'));
+    console.log('      完整参数：' + argv.filter((a) => a.startsWith('--')).join(' '));
+    if (found.length) {
+      console.log('失败：仍注入了会显示警告的参数');
       process.exitCode = 1;
     } else {
-      console.log('通过：无 --no-sandbox，Chrome 警告条不会出现');
+      console.log('通过：无任何触发警告的参数，Chrome 顶部警告条不会出现');
     }
   } catch (e) {
     console.log('沙箱模式启动失败（会走降级分支）：' + e.message.split('\n')[0]);

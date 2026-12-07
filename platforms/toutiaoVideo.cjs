@@ -12,6 +12,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const { applyStealth } = require('../lib/stealth.cjs');
 
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
@@ -229,7 +230,9 @@ async function publishVideo(opts = {}) {
       executablePath: exe,
       env: childEnv(),
       viewport: { width: 1280, height: 900 },
-      args: ['--disable-blink-features=AutomationControlled', '--disable-dev-shm-usage'],
+      // 不传任何自定义命令行参数：Chrome 会对 --disable-blink-features=AutomationControlled
+      // 等标记显示「不受支持」警告条。反检测改用 context.addInitScript 注入，效果相同且无警告。
+      args: [],
       chromiumSandbox: true,
     };
     try {
@@ -247,6 +250,8 @@ async function publishVideo(opts = {}) {
     return { success: false, error: '浏览器启动失败：' + e.message };
   }
 
+  // 注入反检测脚本（替代会触发警告的命令行参数）
+  await applyStealth(context);
   const page = context.pages()[0] || await context.newPage();
   page.setDefaultTimeout(10000);
   try {
@@ -343,16 +348,17 @@ async function probeVideoPage(opts = {}) {
     context = await loadChromium().launchPersistentContext(profileDir, {
       headless: false, executablePath: exe, env: childEnv(),
       viewport: { width: 1280, height: 900 },
-      args: ['--disable-blink-features=AutomationControlled'],
+      args: [],
       chromiumSandbox: true,
     });
   } catch (e) {
     context = await loadChromium().launchPersistentContext(profileDir, {
       headless: false, executablePath: exe, env: childEnv(),
       viewport: { width: 1280, height: 900 },
-      args: ['--no-sandbox', '--disable-blink-features=AutomationControlled'],
+      args: ['--no-sandbox'],
     });
   }
+  await applyStealth(context);
   const page = context.pages()[0] || await context.newPage();
   try {
     await page.goto(VIDEO_PUBLISH_URL, { waitUntil: 'domcontentloaded', timeout: 60000 });

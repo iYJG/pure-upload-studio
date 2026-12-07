@@ -6,7 +6,7 @@
 
 ### 修复
 
-- **Chrome 顶部「--no-sandbox 不受支持」警告条**：扫码登录和头条视频发布启动浏览器时，显式传了 `--no-sandbox`，且 Playwright 1.60 在 `chromiumSandbox !== true` 时会自动注入该参数，导致 Chrome 显示黄色安全警告。现在改为显式 `chromiumSandbox: true` 并移除显式参数；极少数无法启用沙箱的环境自动降级为无沙箱，保证功能不受影响。新增 `tests/test-browser-sandbox.cjs` 通过 CDP 读取真实浏览器命令行验证。
+- **Chrome 顶部命令行警告条**（`--no-sandbox` 与 `--disable-blink-features=AutomationControlled`）：扫码登录和头条视频发布启动浏览器时传了这两个参数，Chrome 会把它们标记为「不受支持」并在页面顶部显示警告。现在不传任何自定义参数、显式 `chromiumSandbox: true`；反自动化检测改用 `lib/stealth.cjs` 的 `addInitScript` 注入（覆盖 `navigator.webdriver`），效果相同且不触发警告。极少数无法启用沙箱的环境自动降级为无沙箱。新增 `tests/test-browser-sandbox.cjs` 通过 CDP 读取真实浏览器命令行，确认无任何警告参数。
 
 ## [1.1.1] - 2026-12-07
 

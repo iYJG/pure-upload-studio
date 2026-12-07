@@ -6,6 +6,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const { applyStealth } = require('./lib/stealth.cjs');
 
 // playwright-core：优先用项目本地依赖（打包后），回退到 rea-workspace（开发时）
 const PW_LOCAL = path.resolve(__dirname, '../node_modules/playwright-core');
@@ -84,7 +85,8 @@ async function startLogin(platform, onLog, opts = {}) {
       headless: opts.headless === true,
       executablePath,
       viewport: { width: 1280, height: 860 },
-      args: ['--disable-blink-features=AutomationControlled'],
+      // 不传自定义参数，避免 Chrome「不受支持」警告条；反检测用 addInitScript 注入
+      args: [],
       chromiumSandbox: true,
     };
     try {
@@ -100,6 +102,7 @@ async function startLogin(platform, onLog, opts = {}) {
   } catch (e) {
     throw new Error('浏览器启动失败：' + e.message);
   }
+  await applyStealth(context);
   const page = context.pages()[0] || (await context.newPage());
 
   // 已登录检测：若 profile 里已有关键 Cookie，直接可用
